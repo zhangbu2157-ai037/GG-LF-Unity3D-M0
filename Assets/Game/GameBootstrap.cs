@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UIElements;
+using GeneGearSim;
 using GeneGearSim.Canonical;
 using GeneGearView;
 
@@ -14,6 +15,11 @@ public sealed class GameBootstrap : MonoBehaviour
     private Label hud;
     private Label status;
     private ScrollView cardRail;
+    private string selectedCategory = "build";
+    private readonly System.Collections.Generic.Dictionary<string, Button> categoryButtons =
+        new System.Collections.Generic.Dictionary<string, Button>();
+    private Image minimapImage;
+    private Texture2D minimapTex;
     private VisualElement settlePanel;
     private Label settleText;
 
@@ -26,7 +32,8 @@ public sealed class GameBootstrap : MonoBehaviour
     private void NewGame(string faction)
     {
         sim = new CanonicalSimulation(faction, 42u);
-        selectedCard = sim.Cards.Count > 0 ? sim.Cards[0].DefId : null;
+        selectedCategory = GameData.Categories[0].Id;
+        selectedCard = FirstCardInCategory(selectedCategory);
         if (board != null) Destroy(board.gameObject);
         var go = new GameObject("BoardView3D");
         board = go.AddComponent<BoardView3D>();
@@ -59,7 +66,7 @@ public sealed class GameBootstrap : MonoBehaviour
         if (Input.GetMouseButtonDown(0))
         {
             Vector3 mp = Input.mousePosition;
-            if (mp.y > Screen.height * 0.14f && mp.y < Screen.height * 0.92f)
+            if (mp.x > Screen.width * 0.2f && mp.y > Screen.height * 0.08f) // 避开左侧 A 区与顶栏
             {
                 int r, c;
                 if (board.PickTile(new Vector2(mp.x, mp.y), out r, out c))
@@ -97,6 +104,13 @@ public sealed class GameBootstrap : MonoBehaviour
         }
     }
 
+    private string FirstCardInCategory(string category)
+    {
+        foreach (var slot in sim.Cards)
+            if (slot.Def != null && slot.Def.Category == category) return slot.DefId;
+        return sim.Cards.Count > 0 ? sim.Cards[0].DefId : null;
+    }
+
     private void BuildUi()
     {
         var docGo = new GameObject("UIDocument");
@@ -107,61 +121,95 @@ public sealed class GameBootstrap : MonoBehaviour
         panel.match = 0.5f;
         doc.panelSettings = panel;
         var root = doc.rootVisualElement;
-        root.style.flexDirection = FlexDirection.Column;
+        root.style.flexDirection = FlexDirection.Row;
         root.style.fontSize = 14; // 无主题样式时默认字号异常，显式设定
+
+        // ===== A 区：最左侧 1/5 宽度，卡牌专用，纵向 B/C/D =====
+        var areaA = new VisualElement();
+        areaA.style.width = Length.Percent(20);
+        areaA.style.flexDirection = FlexDirection.Column;
+        areaA.style.backgroundColor = new Color(0.03f, 0.04f, 0.05f, 0.94f);
+        root.Add(areaA);
+
+        // B 区：宽高比恒定 1:1 小地图
+        var areaB = new VisualElement();
+        areaB.style.aspectRatio = 1f;
+        areaB.style.flexShrink = 0;
+        minimapTex = new Texture2D(224, 224, TextureFormat.RGBA32, false);
+        minimapImage = new Image { image = minimapTex, scaleMode = ScaleMode.StretchToFill };
+        minimapImage.style.flexGrow = 1;
+        areaB.Add(minimapImage);
+        areaA.Add(areaB);
+
+        // C 区：宽高比约 3:1，工具 + 四种卡牌分类按钮
+        var areaC = new VisualElement();
+        areaC.style.aspectRatio = 3f;
+        areaC.style.flexShrink = 0;
+        areaC.style.flexDirection = FlexDirection.Column;
+        var catRow = new VisualElement();
+        catRow.style.flexDirection = FlexDirection.Row;
+        catRow.style.flexGrow = 1;
+        foreach (var cat in GameData.Categories)
+        {
+            string catId = cat.Id;
+            var btn = new Button(() =>
+            {
+                selectedCategory = catId;
+                selectedCard = FirstCardInCategory(catId);
+                RefreshCards();
+            }) { text = cat.Name };
+            btn.style.fontSize = 15; btn.style.color = Color.white;
+            btn.style.flexGrow = 1; btn.style.minHeight = 44;
+            categoryButtons[catId] = btn;
+            catRow.Add(btn);
+        }
+        areaC.Add(catRow);
+        var toolRow = new VisualElement();
+        toolRow.style.flexDirection = FlexDirection.Row;
+        var startBtn = new Button(() => { sim.StartWave(); if (status != null) status.text = "波次开始"; }) { text = "开始波次" };
+        startBtn.style.fontSize = 15; startBtn.style.color = Color.white;
+        startBtn.style.flexGrow = 1; startBtn.style.minHeight = 44;
+        toolRow.Add(startBtn);
+        var restartBtn = new Button(() => NewGame("plant")) { text = "重开" };
+        restartBtn.style.fontSize = 15; restartBtn.style.color = Color.white;
+        restartBtn.style.flexGrow = 1; restartBtn.style.minHeight = 44;
+        toolRow.Add(restartBtn);
+        areaC.Add(toolRow);
+        areaA.Add(areaC);
+
+        // D 区：单个分类下的具体卡牌列表，纵向滚动
+        cardRail = new ScrollView(ScrollViewMode.Vertical);
+        cardRail.style.flexGrow = 1;
+        areaA.Add(cardRail);
+
+        // ===== 右侧：顶栏 HUD + 战场 + 状态栏 =====
+        var right = new VisualElement();
+        right.style.flexGrow = 1;
+        right.style.flexDirection = FlexDirection.Column;
+        root.Add(right);
 
         hud = new Label();
         hud.style.backgroundColor = new Color(0.03f, 0.04f, 0.05f, 0.9f);
         hud.style.color = Color.white;
         hud.style.fontSize = 20;
         hud.style.paddingLeft = 14; hud.style.paddingTop = 8; hud.style.paddingBottom = 8;
-        root.Add(hud);
+        right.Add(hud);
 
         var spacer = new VisualElement();
         spacer.style.flexGrow = 1;
-        spacer.RegisterCallback<PointerMoveEvent>(e =>
-        {
-            int r, c;
-            if (board.PickTile(e.position, out r, out c)) { board.HoverRow = r; board.HoverCol = c; }
-        });
-        spacer.RegisterCallback<PointerDownEvent>(e =>
-        {
-            int r, c;
-            if (!board.PickTile(e.position, out r, out c)) return;
-            if (selectedCard != null && sim.TryDeploy(selectedCard, r, c))
-                if (status != null) status.text = "已部署 " + selectedCard + " @ " + r + "," + c;
-            else
-                if (status != null) status.text = "无法部署：" + sim.LastError;
-            RefreshCards();
-        });
-        root.Add(spacer);
+        right.Add(spacer);
 
         status = new Label("选卡后点击 3D 地砖部署");
         status.style.fontSize = 14;
         status.style.color = new Color(0.6f, 0.7f, 0.75f);
-        status.style.paddingLeft = 14;
-        root.Add(status);
-
-        var bottom = new VisualElement();
-        bottom.style.flexDirection = FlexDirection.Row;
-        bottom.style.backgroundColor = new Color(0.03f, 0.04f, 0.05f, 0.92f);
-        bottom.style.height = 92;
-        cardRail = new ScrollView(ScrollViewMode.Horizontal);
-        cardRail.style.flexGrow = 1;
-        bottom.Add(cardRail);
-
-        var startBtn = new Button(() => { sim.StartWave(); if (status != null) status.text = "波次开始"; }) { text = "开始波次" };
-        startBtn.style.fontSize = 16; startBtn.style.width = 120; startBtn.style.minHeight = 44;
-        bottom.Add(startBtn);
-        var restartBtn = new Button(() => NewGame("plant")) { text = "重开" };
-        restartBtn.style.fontSize = 16; restartBtn.style.width = 80; restartBtn.style.minHeight = 44;
-        bottom.Add(restartBtn);
-        root.Add(bottom);
+        status.style.backgroundColor = new Color(0.03f, 0.04f, 0.05f, 0.85f);
+        status.style.paddingLeft = 14; status.style.paddingTop = 6; status.style.paddingBottom = 6;
+        right.Add(status);
 
         settlePanel = new VisualElement();
         settlePanel.style.position = Position.Absolute;
-        settlePanel.style.left = 400; settlePanel.style.right = 400;
-        settlePanel.style.top = 300; settlePanel.style.height = 180;
+        settlePanel.style.left = Length.Percent(40); settlePanel.style.right = Length.Percent(20);
+        settlePanel.style.top = Length.Percent(35); settlePanel.style.height = 180;
         settlePanel.style.backgroundColor = new Color(0.07f, 0.09f, 0.11f, 0.97f);
         settlePanel.style.display = DisplayStyle.None;
         settleText = new Label();
@@ -174,14 +222,57 @@ public sealed class GameBootstrap : MonoBehaviour
         root.Add(settlePanel);
 
         RefreshCards();
+        RefreshMinimap();
+    }
+
+    // B 区小地图：地形色 + 友方/敌方单位点
+    private void RefreshMinimap()
+    {
+        if (minimapTex == null || sim == null || sim.Cells == null) return;
+        int w = minimapTex.width, h = minimapTex.height;
+        var px = new Color[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int col = Mathf.Clamp(x * sim.Cols / w, 0, sim.Cols - 1);
+                int row = Mathf.Clamp((h - 1 - y) * sim.Rows / h, 0, sim.Rows - 1);
+                var cell = sim.Cells[row, col];
+                px[y * w + x] = cell.Prion ? new Color(0.45f, 0.16f, 0.18f)
+                    : cell.Terrain == WebTerrain.Root ? new Color(0.13f, 0.38f, 0.22f)
+                    : cell.Terrain == WebTerrain.Space ? new Color(0.25f, 0.18f, 0.45f)
+                    : new Color(0.16f, 0.20f, 0.18f);
+            }
+        foreach (var u in sim.Units)
+            if (u.Alive) DrawDot(px, w, h, u.Col, u.Row, new Color(0.37f, 0.82f, 0.48f));
+        foreach (var e in sim.Enemies)
+            if (e.Alive) DrawDot(px, w, h, e.ColF, e.Row, new Color(0.88f, 0.35f, 0.31f));
+        minimapTex.SetPixels(px);
+        minimapTex.Apply();
+    }
+
+    private void DrawDot(Color[] px, int w, int h, double col, double row, Color color)
+    {
+        int cx = (int)((col + 0.5) / sim.Cols * w);
+        int cy = h - 1 - (int)((row + 0.5) / sim.Rows * h);
+        for (int dy = -5; dy <= 5; dy++)
+            for (int dx = -5; dx <= 5; dx++)
+            {
+                int x = cx + dx, y = cy + dy;
+                if (x >= 0 && x < w && y >= 0 && y < h && dx * dx + dy * dy <= 25)
+                    px[y * w + x] = color;
+            }
     }
 
     private void RefreshCards()
     {
         if (cardRail == null || sim == null) return;
         cardRail.Clear();
+        foreach (var kv in categoryButtons)
+            kv.Value.style.backgroundColor = kv.Key == selectedCategory
+                ? new Color(0.15f, 0.35f, 0.22f) : new Color(0.10f, 0.13f, 0.16f);
         foreach (var slot in sim.Cards)
         {
+            if (slot.Def == null || slot.Def.Category != selectedCategory) continue;
             var def = slot.Def;
             string id = slot.DefId;
             var btn = new Button(() => { selectedCard = id; RefreshCards(); })
@@ -189,7 +280,7 @@ public sealed class GameBootstrap : MonoBehaviour
                 text = (def != null ? def.Name : id) + "\n" + (def != null ? def.Cost.ToString("0") : "?")
                        + (slot.Cooldown > 0 ? " (" + slot.Cooldown.ToString("0") + ")" : "")
             };
-            btn.style.fontSize = 14; btn.style.color = Color.white; btn.style.width = 110; btn.style.height = 76; btn.style.minHeight = 44;
+            btn.style.fontSize = 14; btn.style.color = Color.white; btn.style.height = 64; btn.style.minHeight = 44;
             if (id == selectedCard)
                 btn.style.backgroundColor = new Color(0.15f, 0.35f, 0.22f);
             cardRail.Add(btn);
@@ -205,5 +296,6 @@ public sealed class GameBootstrap : MonoBehaviour
         hud.text = "基因齿轮 3D M0   波次 " + sim.ActiveWaveId + "/" + sim.TotalWaves
             + "   能量 " + sim.Energy.ToString("0") + "   核心 " + sim.Core.ToString("0")
             + "   击杀 " + sim.StatKills + "   阶段 " + sim.Phase;
+        RefreshMinimap();
     }
 }
