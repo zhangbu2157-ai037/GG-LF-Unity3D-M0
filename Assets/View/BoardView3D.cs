@@ -71,7 +71,7 @@ namespace GeneGearView
                     var marker = tile.AddComponent<TileMarker>();
                     marker.Row = r; marker.Col = c;
                     tileRenderers[r, c] = tile.GetComponent<Renderer>();
-                    tileRenderers[r, c].receiveShadow = true;
+                    tileRenderers[r, c].receiveShadows = true;
                     tiles[r, c] = tile;
                 }
         }

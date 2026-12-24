@@ -56,7 +56,7 @@ namespace GeneGearView
             var r = p.GetComponent<Renderer>();
             r.sharedMaterial = mat;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            r.receiveShadow = true;
+            r.receiveShadows = true;
             return p;
         }
     }
