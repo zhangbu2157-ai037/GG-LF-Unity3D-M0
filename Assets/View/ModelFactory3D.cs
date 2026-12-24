@@ -27,7 +27,7 @@ namespace GeneGearView
             Part(root, PrimitiveType.Sphere, new Vector3(0, 1.05f, 0), Vector3.one * 0.4f, Color.Lerp(main, Color.white, 0.35f));
             // 武器/特征件朝 +Z（根节点 yaw 决定实际朝向）
             var weapon = Part(root, PrimitiveType.Cylinder, new Vector3(0, 0.75f, 0.42f),
-                              new Vector3(0.1f, 0.4f, 0.1f), isEnemy ? deep : Color.gray);
+                              new Vector3(0.09f, 0.3f, 0.09f), deep);
             weapon.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             weapon.name = "Weapon";
             return root;

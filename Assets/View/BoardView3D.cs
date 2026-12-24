@@ -102,6 +102,7 @@ namespace GeneGearView
                     : new Vector3(t, 0.03f, 1.1f);
                 Destroy(bar.GetComponent<Collider>());
                 bar.GetComponent<Renderer>().sharedMaterial = cursorMat;
+                NoShadow(bar);
             }
             // 中心小菱形标记
             var dot = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -110,6 +111,7 @@ namespace GeneGearView
             dot.transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
             Destroy(dot.GetComponent<Collider>());
             dot.GetComponent<Renderer>().sharedMaterial = cursorMat;
+            NoShadow(dot);
             cursor3d.SetActive(false);
         }
 
