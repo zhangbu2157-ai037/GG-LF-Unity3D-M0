@@ -108,6 +108,7 @@ public sealed class GameBootstrap : MonoBehaviour
         doc.panelSettings = panel;
         var root = doc.rootVisualElement;
         root.style.flexDirection = FlexDirection.Column;
+        root.style.fontSize = 14; // 无主题样式时默认字号异常，显式设定
 
         hud = new Label();
         hud.style.backgroundColor = new Color(0.03f, 0.04f, 0.05f, 0.9f);
@@ -136,6 +137,7 @@ public sealed class GameBootstrap : MonoBehaviour
         root.Add(spacer);
 
         status = new Label("选卡后点击 3D 地砖部署");
+        status.style.fontSize = 14;
         status.style.color = new Color(0.6f, 0.7f, 0.75f);
         status.style.paddingLeft = 14;
         root.Add(status);
@@ -149,10 +151,10 @@ public sealed class GameBootstrap : MonoBehaviour
         bottom.Add(cardRail);
 
         var startBtn = new Button(() => { sim.StartWave(); if (status != null) status.text = "波次开始"; }) { text = "开始波次" };
-        startBtn.style.width = 120; startBtn.style.minHeight = 44;
+        startBtn.style.fontSize = 16; startBtn.style.width = 120; startBtn.style.minHeight = 44;
         bottom.Add(startBtn);
         var restartBtn = new Button(() => NewGame("plant")) { text = "重开" };
-        restartBtn.style.width = 80; restartBtn.style.minHeight = 44;
+        restartBtn.style.fontSize = 16; restartBtn.style.width = 80; restartBtn.style.minHeight = 44;
         bottom.Add(restartBtn);
         root.Add(bottom);
 
@@ -167,7 +169,7 @@ public sealed class GameBootstrap : MonoBehaviour
         settleText.style.unityTextAlign = TextAnchor.MiddleCenter;
         settlePanel.Add(settleText);
         var again = new Button(() => NewGame("plant")) { text = "再来一局" };
-        again.style.minHeight = 44;
+        again.style.fontSize = 16; again.style.minHeight = 44;
         settlePanel.Add(again);
         root.Add(settlePanel);
 
@@ -187,7 +189,7 @@ public sealed class GameBootstrap : MonoBehaviour
                 text = (def != null ? def.Name : id) + "\n" + (def != null ? def.Cost.ToString("0") : "?")
                        + (slot.Cooldown > 0 ? " (" + slot.Cooldown.ToString("0") + ")" : "")
             };
-            btn.style.width = 110; btn.style.height = 76; btn.style.minHeight = 44;
+            btn.style.fontSize = 14; btn.style.color = Color.white; btn.style.width = 110; btn.style.height = 76; btn.style.minHeight = 44;
             if (id == selectedCard)
                 btn.style.backgroundColor = new Color(0.15f, 0.35f, 0.22f);
             cardRail.Add(btn);
