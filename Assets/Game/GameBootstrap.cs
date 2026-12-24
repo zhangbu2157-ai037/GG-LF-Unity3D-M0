@@ -88,6 +88,7 @@ public sealed class GameBootstrap : MonoBehaviour
             int hr, hc;
             if (board.PickTile(new Vector2(Input.mousePosition.x, Input.mousePosition.y), out hr, out hc))
             { board.HoverRow = hr; board.HoverCol = hc; }
+            else { board.HoverRow = -1; board.HoverCol = -1; } // 移出棋盘清除悬停高亮/光标
         }
         if (sim.Phase == SimPhase.Prep || sim.Phase == SimPhase.Wave)
         {

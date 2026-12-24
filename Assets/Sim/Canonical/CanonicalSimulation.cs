@@ -3996,9 +3996,9 @@ namespace GeneGearSim.Canonical
             foreach (var e in Enemies)
             {
                 e.Row += offset; e.PosRow += offset; e.ColF += offset;
-                foreach (var h in e.History) h.Row += offset;
+                foreach (var h in e.History) { h.Row += offset; h.ColF += offset; }
             }
-            foreach (var p in Projectiles) { p.Row += offset; p.RowF += offset; }
+            foreach (var p in Projectiles) { p.Row += offset; p.RowF += offset; p.Col += offset; }
             foreach (var mote in Motes) { mote.Row += offset; mote.ColF += offset; }
             foreach (var entry in SpawnQueue) entry.Row += offset;
             foreach (var corpse in Corpses) { corpse.Row += offset; corpse.Col += offset; }

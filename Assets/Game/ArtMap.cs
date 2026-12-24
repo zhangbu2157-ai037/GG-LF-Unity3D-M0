@@ -8,6 +8,16 @@ public static class ArtMap
 {
     private static readonly Dictionary<string, Texture2D> Cache =
         new Dictionary<string, Texture2D>();
+    private static readonly HashSet<string> Missing = new HashSet<string>();
+
+    // 关闭 Domain Reload 时静态缓存跨 Play 残留，而运行时纹理已被销毁：
+    // 每次进入 Play 前清缓存，避免拿到已销毁的 Texture2D。
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ClearCacheOnPlay()
+    {
+        Cache.Clear();
+        Missing.Clear();
+    }
 
     // 特殊映射（默认同名）；正式美术入库时在此改指向
     private static readonly Dictionary<string, string> Overrides =
@@ -26,13 +36,16 @@ public static class ArtMap
     private static Texture2D Load(string key)
     {
         if (string.IsNullOrEmpty(key)) return null;
+        if (Missing.Contains(key)) return null;
         Texture2D tex;
-        if (Cache.TryGetValue(key, out tex)) return tex;
+        if (Cache.TryGetValue(key, out tex) && tex != null) return tex;
+        Cache.Remove(key); // 缓存纹理已被销毁（二次 Play），重新加载
         string path;
         if (!Overrides.TryGetValue(key, out path))
             path = "Art/Placeholder/" + key;
         tex = Resources.Load<Texture2D>(path);
-        Cache[key] = tex; // 缺图缓存 null，按键退回纯文字
+        if (tex != null) Cache[key] = tex;
+        else Missing.Add(key); // 缺图记入 Missing，按键退回纯文字
         return tex;
     }
 }

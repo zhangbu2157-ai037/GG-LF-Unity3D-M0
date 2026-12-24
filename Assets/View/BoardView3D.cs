@@ -15,6 +15,8 @@ namespace GeneGearView
         private readonly Dictionary<int, GameObject> enemyModels = new Dictionary<int, GameObject>();
         public int HoverRow = -1, HoverCol = -1;
         private GameObject cursor3d;
+        private GameObject sceneRoot;   // 场景装饰根（扩张时整体重建）
+        private int builtRows = -1, builtCols = -1; // 当前 tiles/装饰对应的棋盘尺寸
         private readonly Dictionary<EntityId, GameObject> hpBars = new Dictionary<EntityId, GameObject>();
         private Material cursorMat;
 
@@ -35,9 +37,7 @@ namespace GeneGearView
                 go.tag = "MainCamera";
                 cam = go.AddComponent<Camera>();
             }
-            float span = Mathf.Max(sim.Rows, sim.Cols);
-            cam.transform.position = new Vector3(0f, span * 1.15f, -span * 0.95f);
-            cam.transform.LookAt(Vector3.zero);
+            FrameCamera();
             cam.fieldOfView = 42f;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.05f, 0.08f, 0.07f); // 阴湿峡谷深色背景
@@ -53,6 +53,7 @@ namespace GeneGearView
             RenderSettings.ambientIntensity = 0.7f;
 
             var lightGo = new GameObject("Sun");
+            lightGo.transform.SetParent(transform); // 挂棋盘根，重开随 board 销毁，不累积方向光
             var light = lightGo.AddComponent<Light>();
             light.type = LightType.Directional;
             light.intensity = 0.62f;
@@ -61,11 +62,47 @@ namespace GeneGearView
             lightGo.transform.rotation = Quaternion.Euler(62f, -28f, 0f); // 近垂直入峡谷
             lightGo.transform.position = new Vector3(0f, 30f, 0f); // 方向光位置不影响光照，避免 Gizmo 图标落在棋盘上
 
-            SceneDetail3D.Build(transform, sim.Rows, sim.Cols);
+            BuildSceneDetail();
+        }
+
+        private void FrameCamera()
+        {
+            var cam = Camera.main;
+            if (cam == null) return;
+            float span = Mathf.Max(sim.Rows, sim.Cols);
+            cam.transform.position = new Vector3(0f, span * 1.15f, -span * 0.95f);
+            cam.transform.LookAt(Vector3.zero);
+        }
+
+        private void BuildSceneDetail()
+        {
+            sceneRoot = new GameObject("SceneDetail");
+            sceneRoot.transform.SetParent(transform);
+            SceneDetail3D.Build(sceneRoot.transform, sim.Rows, sim.Cols);
+        }
+
+        // 棋盘扩张（7x7 -> 9x9 -> 11x11）时重建 tiles/材质/场景装饰/相机取景。
+        // 实体世界坐标以棋盘中心为原点，扩张偏移与居中抵消，模型/血条/光标不受影响。
+        private void RebuildForSize()
+        {
+            if (tiles != null)
+                for (int r = 0; r < tiles.GetLength(0); r++)
+                    for (int c = 0; c < tiles.GetLength(1); c++)
+                    {
+                        if (tileRenderers[r, c] != null && tileRenderers[r, c].sharedMaterial != null)
+                            Destroy(tileRenderers[r, c].sharedMaterial);
+                        if (tiles[r, c] != null) Destroy(tiles[r, c]);
+                    }
+            if (sceneRoot != null) Destroy(sceneRoot);
+            BuildTiles();
+            BuildSceneDetail();
+            FrameCamera();
+            if (HoverRow >= sim.Rows || HoverCol >= sim.Cols) { HoverRow = -1; HoverCol = -1; }
         }
 
         private void BuildTiles()
         {
+            builtRows = sim.Rows; builtCols = sim.Cols;
             tiles = new GameObject[sim.Rows, sim.Cols];
             tileRenderers = new Renderer[sim.Rows, sim.Cols];
             for (int r = 0; r < sim.Rows; r++)
@@ -138,6 +175,7 @@ namespace GeneGearView
         public void Refresh(float dt)
         {
             if (sim == null) return;
+            if (sim.Rows != builtRows || sim.Cols != builtCols) RebuildForSize();
             view.Sync(sim, dt);
             SyncModels(view.Units, unitModels, false);
             SyncModels(view.Enemies, enemyModels, true);
