@@ -46,7 +46,7 @@ namespace GeneGearView
             var light = lightGo.AddComponent<Light>();
             light.type = LightType.Directional;
             light.intensity = 1.15f;
-            light.shadows = LightShadows.None; // 占位阶段关阴影，避免标签/光标杠影
+            light.shadows = LightShadows.Soft;
             lightGo.transform.rotation = Quaternion.Euler(50f, -35f, 0f);
             lightGo.transform.position = new Vector3(0f, 30f, 0f); // 方向光位置不影响光照，避免 Gizmo 图标落在棋盘上
 
@@ -189,6 +189,7 @@ namespace GeneGearView
                 root.transform.localPosition = model.transform.position + Vector3.up * 1.55f;
                 var bg = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 bg.name = "Bg"; bg.transform.SetParent(root.transform);
+                bg.transform.localPosition = Vector3.zero; // SetParent 默认保留世界坐标，必须显式归零
                 bg.transform.localScale = new Vector3(0.84f, 0.1f, 0.02f);
                 Destroy(bg.GetComponent<Collider>());
                 var bgMat = new Material(Shader.Find("Unlit/Color"));
