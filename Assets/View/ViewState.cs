@@ -18,6 +18,9 @@ namespace GeneGearView
         public float FacingYaw;
         public Pose Pose;
         public float HpFrac = 1f;
+        public double Hp, MaxHp, Shield, Stability = 100, Cooldown;
+        public string DisplayName = "";
+        public string StatusText = "";
         public bool Seen;
     }
 
@@ -47,6 +50,12 @@ namespace GeneGearView
                 s.HpFrac = u.MaxHp > 0 ? Mathf.Clamp01((float)(u.Hp / u.MaxHp)) : 1f;
                 s.Pose = s.HpFrac < 0.5f ? Pose.Wounded
                        : u.Cooldown > 0.6 ? Pose.Attack : Pose.Idle;
+                s.Hp = u.Hp; s.MaxHp = u.MaxHp; s.Shield = u.ShieldHp;
+                s.Stability = u.Stability; s.Cooldown = u.Cooldown;
+                s.DisplayName = u.Def != null ? u.Def.Name : "";
+                s.StatusText = (u.ShieldHp > 1 ? "盾" + u.ShieldHp.ToString("0") + " " : "")
+                    + (u.Stability < 100 ? "稳" + u.Stability.ToString("0") + " " : "")
+                    + (u.Cooldown > 0.05 ? "CD" + u.Cooldown.ToString("0.0") : "");
                 s.Seen = true;
             }
             foreach (var e in sim.Enemies)
@@ -60,6 +69,12 @@ namespace GeneGearView
                 s.HpFrac = e.MaxHp > 0 ? Mathf.Clamp01((float)(e.Hp / e.MaxHp)) : 1f;
                 s.Pose = s.HpFrac < 0.5f ? Pose.Wounded
                        : e.AttackCooldown > 0.6 ? Pose.Attack : Pose.Idle;
+                s.Hp = e.Hp; s.MaxHp = e.MaxHp; s.Cooldown = e.AttackCooldown;
+                s.DisplayName = e.Def != null ? e.Def.Name : "";
+                s.StatusText = (e.SlowTimer > 0 ? "减速 " : "")
+                    + (e.StunTimer > 0 ? "眩晕 " : "")
+                    + (e.MarkTimer > 0 ? "标记 " : "")
+                    + (e.AttackCooldown > 0.05 ? "CD" + e.AttackCooldown.ToString("0.0") : "");
                 s.Seen = true;
             }
             Smooth(Units, dt); Smooth(Enemies, dt);

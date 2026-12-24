@@ -153,9 +153,63 @@ namespace GeneGearView
                     models[kv.Key] = model;
                 }
                 model.transform.position = kv.Value.SmoothPos;
+                UpdateHpBar(model, kv.Value, isEnemy);
                 model.transform.rotation = Quaternion.Euler(0f, kv.Value.FacingYaw, 0f);
                 ModelFactory3D.ApplyPose(model, kv.Value.Pose, Time.time + kv.Key);
             }
+        }
+
+        // 实体头顶血条 + 状态变量文字（占位模型阶段的信息展示）
+        private void UpdateHpBar(GameObject model, EntityViewState s, bool isEnemy)
+        {
+            var bar = model.transform.Find("HpBar");
+            if (bar == null)
+            {
+                var root = new GameObject("HpBar");
+                root.transform.SetParent(model.transform);
+                root.transform.localPosition = new Vector3(0f, 1.55f, 0f);
+                var bg = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                bg.name = "Bg"; bg.transform.SetParent(root.transform);
+                bg.transform.localScale = new Vector3(0.84f, 0.1f, 0.02f);
+                Destroy(bg.GetComponent<Collider>());
+                var bgMat = new Material(Shader.Find("Unlit/Color"));
+                bgMat.color = new Color(0.08f, 0.09f, 0.1f);
+                bg.GetComponent<Renderer>().sharedMaterial = bgMat;
+                var fg = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                fg.name = "Fg"; fg.transform.SetParent(root.transform);
+                fg.transform.localPosition = new Vector3(0f, 0f, -0.015f);
+                Destroy(fg.GetComponent<Collider>());
+                var textGo = new GameObject("Status");
+                textGo.transform.SetParent(root.transform);
+                textGo.transform.localPosition = new Vector3(0f, 0.22f, 0f);
+                var tm = textGo.AddComponent<TextMesh>();
+                tm.fontSize = 48; tm.characterSize = 0.045f;
+                tm.anchor = TextAnchor.MiddleCenter;
+                tm.alignment = TextAlignment.Center;
+                tm.color = Color.white;
+                bar = root.transform;
+            }
+            var fgT = bar.Find("Fg");
+            float frac = Mathf.Clamp01(s.HpFrac);
+            fgT.localScale = new Vector3(0.8f * frac, 0.07f, 0.02f);
+            fgT.localPosition = new Vector3(-0.4f * (1f - frac), 0f, -0.015f);
+            var fgMat = fgT.GetComponent<Renderer>().sharedMaterial;
+            if (fgMat == null || fgMat.name != "HpFg")
+            {
+                fgMat = new Material(Shader.Find("Unlit/Color")) { name = "HpFg" };
+                fgT.GetComponent<Renderer>().sharedMaterial = fgMat;
+            }
+            fgMat.color = isEnemy ? new Color(0.88f, 0.35f, 0.31f)
+                        : frac > 0.5f ? new Color(0.37f, 0.82f, 0.48f)
+                        : frac > 0.25f ? new Color(0.96f, 0.77f, 0.26f)
+                        : new Color(0.88f, 0.35f, 0.31f);
+            var tm2 = bar.Find("Status").GetComponent<TextMesh>();
+            tm2.text = s.DisplayName + " " + s.Hp.ToString("0") + "/" + s.MaxHp.ToString("0")
+                     + (s.StatusText.Length > 0 ? "\n" + s.StatusText : "");
+            // 血条始终朝向相机（模型本身有朝向，抵消之）
+            var cam = Camera.main;
+            if (cam != null)
+                bar.rotation = Quaternion.LookRotation(bar.position - cam.transform.position);
         }
 
         private void RefreshTiles()
