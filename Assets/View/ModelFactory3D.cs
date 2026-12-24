@@ -30,6 +30,8 @@ namespace GeneGearView
                               new Vector3(0.09f, 0.3f, 0.09f), deep);
             weapon.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             weapon.name = "Weapon";
+            weapon.GetComponent<Renderer>().shadowCastingMode =
+                UnityEngine.Rendering.ShadowCastingMode.Off; // 细长武器投影成异常黑杠
             return root;
         }
 
