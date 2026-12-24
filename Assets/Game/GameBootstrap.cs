@@ -45,8 +45,9 @@ public sealed class GameBootstrap : MonoBehaviour
             var sb = new System.Text.StringBuilder();
             foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
             {
+                if (r.gameObject.name.StartsWith("Tile_")) continue;
                 var m = r.sharedMaterial;
-                sb.AppendLine(r.gameObject.name + " pos=" + r.transform.position.ToString("F2")
+                sb.AppendLine(r.gameObject.name + " parent=" + (r.transform.parent != null ? r.transform.parent.name : "-") + " pos=" + r.transform.position.ToString("F2")
                     + " scale=" + r.transform.lossyScale.ToString("F2")
                     + " mat=" + (m != null ? m.name + " " + m.color.ToString() : "null"));
             }
