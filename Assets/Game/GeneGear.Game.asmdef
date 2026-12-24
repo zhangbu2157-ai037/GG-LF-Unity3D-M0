@@ -1,0 +1,1 @@
+{"name":"GeneGear.Game","rootNamespace":"GeneGearGame","references":["GeneGear.Sim","GeneGear.View"],"autoReferenced":true}
