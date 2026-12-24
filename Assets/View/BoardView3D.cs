@@ -40,24 +40,27 @@ namespace GeneGearView
             cam.transform.LookAt(Vector3.zero);
             cam.fieldOfView = 42f;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.03f, 0.04f, 0.05f);
+            cam.backgroundColor = new Color(0.16f, 0.22f, 0.19f); // 峡谷雾色
+            // 阴湿峡谷氛围：雾 + 顶部透光
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = new Color(0.42f, 0.52f, 0.46f);
+            RenderSettings.fogDensity = 0.028f;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.45f, 0.55f, 0.48f);
+            RenderSettings.ambientEquatorColor = new Color(0.25f, 0.32f, 0.26f);
+            RenderSettings.ambientGroundColor = new Color(0.10f, 0.14f, 0.10f);
 
             var lightGo = new GameObject("Sun");
             var light = lightGo.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.intensity = 1.15f;
+            light.intensity = 1.05f;
+            light.color = new Color(1f, 0.96f, 0.86f); // 顶部透下的暖白光
             light.shadows = LightShadows.Soft;
-            lightGo.transform.rotation = Quaternion.Euler(50f, -35f, 0f);
+            lightGo.transform.rotation = Quaternion.Euler(62f, -28f, 0f); // 近垂直入峡谷
             lightGo.transform.position = new Vector3(0f, 30f, 0f); // 方向光位置不影响光照，避免 Gizmo 图标落在棋盘上
 
-            var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
-            ground.name = "Ground";
-            ground.transform.position = new Vector3(0f, -0.16f, 0f);
-            ground.transform.localScale = new Vector3(4f, 1f, 4f);
-            Destroy(ground.GetComponent<Collider>());
-            var gm = new Material(Shader.Find("Standard"));
-            gm.color = new Color(0.05f, 0.08f, 0.07f);
-            ground.GetComponent<Renderer>().sharedMaterial = gm;
+            SceneDetail3D.Build(transform, sim.Rows, sim.Cols);
         }
 
         private void BuildTiles()
@@ -77,6 +80,7 @@ namespace GeneGearView
                     marker.Row = r; marker.Col = c;
                     tileRenderers[r, c] = tile.GetComponent<Renderer>();
                     tileRenderers[r, c].receiveShadows = true;
+                    tileRenderers[r, c].sharedMaterial = SceneDetail3D.StoneMaterial();
                     tiles[r, c] = tile;
                 }
         }
@@ -138,6 +142,7 @@ namespace GeneGearView
             SyncModels(view.Enemies, enemyModels, true);
             RefreshTiles();
             RefreshCursor();
+            SceneDetail3D.Animate(Time.time);
         }
 
         private void SyncModels(Dictionary<int, EntityViewState> states,
@@ -243,15 +248,18 @@ namespace GeneGearView
                 for (int c = 0; c < sim.Cols; c++)
                 {
                     var cell = sim.Cells[r, c];
-                    Color color;
+                    Color color; Color emission = Color.black;
                     float height = 0.16f;
-                    if (cell.Prion) { color = new Color(0.45f, 0.16f, 0.18f); height = 0.10f; }
-                    else if (cell.Terrain == WebTerrain.Root) { color = new Color(0.13f, 0.38f, 0.22f); height = 0.22f; }
-                    else if (cell.Terrain == WebTerrain.Space) { color = new Color(0.25f, 0.18f, 0.45f); height = 0.20f; }
-                    else color = (r + c) % 2 == 0 ? new Color(0.16f, 0.30f, 0.20f) : new Color(0.13f, 0.25f, 0.17f);
+                    if (cell.Prion) { color = new Color(0.85f, 0.38f, 0.36f); emission = new Color(0.30f, 0.04f, 0.04f); height = 0.10f; }
+                    else if (cell.Terrain == WebTerrain.Root) { color = new Color(0.55f, 1.05f, 0.62f); emission = new Color(0.03f, 0.16f, 0.05f); height = 0.22f; }
+                    else if (cell.Terrain == WebTerrain.Space) { color = new Color(0.72f, 0.58f, 1.10f); emission = new Color(0.10f, 0.05f, 0.24f); height = 0.20f; }
+                    else color = (r + c) % 2 == 0 ? new Color(1.02f, 1.02f, 0.98f) : new Color(0.92f, 0.94f, 0.90f);
                     if (r == HoverRow && c == HoverCol) color = Color.Lerp(color, Color.white, 0.35f);
-                    var mat = tileRenderers[r, c].material; // 独立实例
+                    var mat = tileRenderers[r, c].sharedMaterial; // 每砖独立石纹材质实例
                     mat.color = color;
+                    mat.SetColor("_EmissionColor", emission);
+                    if (emission != Color.black) mat.EnableKeyword("_EMISSION");
+                    else mat.DisableKeyword("_EMISSION");
                     var t = tiles[r, c].transform;
                     t.localScale = new Vector3(0.96f, height, 0.96f);
                     t.position = new Vector3(t.position.x, -height * 0.5f, t.position.z);
