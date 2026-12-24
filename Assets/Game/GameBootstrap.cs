@@ -26,15 +26,120 @@ public sealed class GameBootstrap : MonoBehaviour
     private Texture2D minimapTex;
     private VisualElement settlePanel;
     private Label settleText;
+    private VisualElement areaA;
+    private Label selectHint;
+
+    // ===== 阵营选择界面 X / 战斗场景 Y：同场景仅视角变换 =====
+    private enum UiScreen { Select, Battle }
+    private UiScreen screen = UiScreen.Select;
+    private string currentFaction = "plant";
+    private FactionWall3D factionWall;
+    private bool transitioning;
+    private float transitionT;
+    private Vector3 camFromPos, camToPos;
+    private Quaternion camFromRot, camToRot;
+    private float battleUiFrom, battleUiTo; // 战斗 UI（A 区/HUD/状态栏）不透明度渐变
+    private const float TransitionSeconds = 1.2f;
+
+    // 解锁状态占位：共生/方舟/观测默认解锁，混沌锁定。
+    // TODO: 接实验室进度存档（TitleProgress/CanonicalSaveSystem 移植后替换此处）。
+    private static bool IsFactionUnlocked(string factionId)
+    {
+        return factionId != "chaos";
+    }
 
     private void Start()
     {
-        NewGame("plant");
+        NewGame("plant"); // 战斗场景作背景，先建好再切到选择视角
         BuildUi();
+        var wallGo = new GameObject("FactionWall3D");
+        factionWall = wallGo.AddComponent<FactionWall3D>();
+        factionWall.Build(IsFactionUnlocked);
+        // 开局停在阵营选择界面 X（瞬时就位，无过渡）
+        screen = UiScreen.Select;
+        Vector3 pos; Quaternion rot;
+        FactionWall3D.SelectCameraPose(Camera.main, out pos, out rot);
+        if (Camera.main != null)
+        {
+            Camera.main.transform.position = pos;
+            Camera.main.transform.rotation = rot;
+        }
+        ApplyBattleUiOpacity(0f);
+    }
+
+    // X -> Y：选定阵营开局，相机缓动到战斗视角，A 区 UI 渐变显示
+    private void EnterBattle(string faction)
+    {
+        currentFaction = faction;
+        NewGame(faction);
+        screen = UiScreen.Battle;
+        Vector3 pos; Quaternion rot;
+        board.BattleCameraPose(out pos, out rot);
+        BeginTransition(pos, rot, 1f);
+        if (status != null) status.text = "已选择【" + GameData.Faction(faction).Name + "】，选卡后点击 3D 地砖部署";
+    }
+
+    // Y -> X：返回阵营选择，相机缓动对准左侧石墙，A 区 UI 渐变隐藏（对局暂停）
+    private void EnterSelect()
+    {
+        if (screen == UiScreen.Select || transitioning) return;
+        screen = UiScreen.Select;
+        if (settlePanel != null) settlePanel.style.display = DisplayStyle.None;
+        Vector3 pos; Quaternion rot;
+        FactionWall3D.SelectCameraPose(Camera.main, out pos, out rot);
+        BeginTransition(pos, rot, 0f);
+    }
+
+    private void BeginTransition(Vector3 toPos, Quaternion toRot, float battleUiTarget)
+    {
+        var cam = Camera.main;
+        if (cam == null) { ApplyBattleUiOpacity(battleUiTarget); return; }
+        camFromPos = cam.transform.position;
+        camFromRot = cam.transform.rotation;
+        camToPos = toPos;
+        camToRot = toRot;
+        battleUiFrom = areaA != null ? areaA.style.opacity.value : 1f;
+        battleUiTo = battleUiTarget;
+        transitionT = 0f;
+        transitioning = true;
+        if (board != null) { board.HoverRow = -1; board.HoverCol = -1; }
+    }
+
+    private void UpdateTransition(float dt)
+    {
+        if (!transitioning) return;
+        transitionT += dt / TransitionSeconds;
+        float t = Mathf.Clamp01(transitionT);
+        float e = t * t * (3f - 2f * t); // smoothstep 缓动
+        var cam = Camera.main;
+        if (cam != null)
+        {
+            cam.transform.position = Vector3.Lerp(camFromPos, camToPos, e);
+            cam.transform.rotation = Quaternion.Slerp(camFromRot, camToRot, e);
+        }
+        ApplyBattleUiOpacity(Mathf.Lerp(battleUiFrom, battleUiTo, e));
+        if (t >= 1f) transitioning = false;
+    }
+
+    private void ApplyBattleUiOpacity(float opacity)
+    {
+        if (areaA != null)
+        {
+            areaA.style.opacity = opacity;
+            areaA.pickingMode = opacity > 0.05f ? PickingMode.Position : PickingMode.Ignore;
+        }
+        if (hud != null) hud.style.opacity = opacity;
+        if (status != null) status.style.opacity = opacity;
+        if (selectHint != null)
+        {
+            selectHint.style.opacity = 1f - opacity;
+            selectHint.pickingMode = PickingMode.Ignore;
+        }
     }
 
     private void NewGame(string faction)
     {
+        currentFaction = faction;
         sim = new CanonicalSimulation(faction, 42u);
         selectedCategory = GameData.Categories[0].Id;
         selectedCard = FirstCardInCategory(selectedCategory);
@@ -65,9 +170,26 @@ public sealed class GameBootstrap : MonoBehaviour
             Debug.Log(sb.ToString());
             if (status != null) status.text = "已转储渲染对象到 Console（F1）";
         }
+        UpdateTransition(Time.deltaTime);
+        if (Input.GetKeyDown(KeyCode.Escape)) EnterSelect();
+        // 选择界面 X：LOGO 随鼠标靠近变亮，点击已解锁 LOGO 进入对局；过渡期间禁用点击
+        if (screen == UiScreen.Select && factionWall != null)
+        {
+            factionWall.UpdateGlow(Camera.main, Input.mousePosition, Time.deltaTime);
+            UpdateSelectHint();
+            if (!transitioning && Input.GetMouseButtonDown(0))
+            {
+                bool unlocked;
+                string picked = factionWall.Pick(Camera.main, Input.mousePosition, out unlocked);
+                if (picked != null && unlocked) EnterBattle(picked);
+                else if (picked != null && selectHint != null)
+                    selectHint.text = "【" + GameData.Faction(picked).Name + "】尚未解锁";
+            }
+        }
         // 战场点击走屏幕像素坐标射线（UI Toolkit 的 e.position 是面板坐标，
         // 与 ScreenPointToRay 不兼容，曾导致无法部署）。避开顶栏与底部卡牌区。
-        if (Input.GetMouseButtonDown(0))
+        // 选择界面/视角过渡期间禁用部署。
+        if (screen == UiScreen.Battle && !transitioning && Input.GetMouseButtonDown(0))
         {
             Vector3 mp = Input.mousePosition;
             if (mp.x > Screen.width * 0.2f && mp.y > Screen.height * 0.08f) // 避开左侧 A 区与顶栏
@@ -83,14 +205,16 @@ public sealed class GameBootstrap : MonoBehaviour
                 }
             }
         }
-        if (board != null)
+        if (board != null && screen == UiScreen.Battle && !transitioning)
         {
             int hr, hc;
             if (board.PickTile(new Vector2(Input.mousePosition.x, Input.mousePosition.y), out hr, out hc))
             { board.HoverRow = hr; board.HoverCol = hc; }
             else { board.HoverRow = -1; board.HoverCol = -1; } // 移出棋盘清除悬停高亮/光标
         }
-        if (sim.Phase == SimPhase.Prep || sim.Phase == SimPhase.Wave)
+        // 选择界面/过渡期间暂停模拟推进（返回选择不丢对局）
+        if (screen == UiScreen.Battle && !transitioning
+            && (sim.Phase == SimPhase.Prep || sim.Phase == SimPhase.Wave))
         {
             acc += Time.deltaTime;
             while (acc >= CanonicalSimulation.DefaultStep)
@@ -101,7 +225,7 @@ public sealed class GameBootstrap : MonoBehaviour
         }
         board.Refresh(Time.deltaTime);
         UpdateHud();
-        if ((sim.Phase == SimPhase.Won || sim.Phase == SimPhase.Lost) && settlePanel != null
+        if (screen == UiScreen.Battle && (sim.Phase == SimPhase.Won || sim.Phase == SimPhase.Lost) && settlePanel != null
             && settlePanel.style.display == DisplayStyle.None)
         {
             settleText.text = sim.Phase == SimPhase.Won ? "草坪守住了" : "核心失守";
@@ -130,7 +254,7 @@ public sealed class GameBootstrap : MonoBehaviour
         root.style.fontSize = 14; // 无主题样式时默认字号异常，显式设定
 
         // ===== A 区：最左侧 1/5 宽度，卡牌专用，纵向 B/C/D =====
-        var areaA = new VisualElement();
+        areaA = new VisualElement();
         areaA.style.width = Length.Percent(20);
         areaA.style.flexDirection = FlexDirection.Column;
         areaA.style.backgroundColor = new Color(0.03f, 0.04f, 0.05f, 0.94f);
@@ -182,10 +306,14 @@ public sealed class GameBootstrap : MonoBehaviour
         startBtn.style.fontSize = 15; startBtn.style.color = Color.white;
         startBtn.style.flexGrow = 1; startBtn.style.minHeight = 44;
         toolRow.Add(startBtn);
-        var restartBtn = new Button(() => NewGame("plant")) { text = "重开" };
+        var restartBtn = new Button(() => NewGame(currentFaction)) { text = "重开" };
         restartBtn.style.fontSize = 15; restartBtn.style.color = Color.white;
         restartBtn.style.flexGrow = 1; restartBtn.style.minHeight = 44;
         toolRow.Add(restartBtn);
+        var protocolBtn = new Button(() => EnterSelect()) { text = "协议" };
+        protocolBtn.style.fontSize = 15; protocolBtn.style.color = Color.white;
+        protocolBtn.style.flexGrow = 1; protocolBtn.style.minHeight = 44;
+        toolRow.Add(protocolBtn);
         areaC.Add(toolRow);
         areaA.Add(areaC);
 
@@ -228,10 +356,26 @@ public sealed class GameBootstrap : MonoBehaviour
         settleText.style.fontSize = 36; settleText.style.color = Color.white;
         settleText.style.unityTextAlign = TextAnchor.MiddleCenter;
         settlePanel.Add(settleText);
-        var again = new Button(() => NewGame("plant")) { text = "再来一局" };
+        var again = new Button(() => NewGame(currentFaction)) { text = "再来一局" };
         again.style.fontSize = 16; again.style.minHeight = 44;
         settlePanel.Add(again);
+        var backToSelect = new Button(() => EnterSelect()) { text = "返回协议选择" };
+        backToSelect.style.fontSize = 16; backToSelect.style.minHeight = 44;
+        settlePanel.Add(backToSelect);
         root.Add(settlePanel);
+
+        // 选择界面 X 底部提示（与 A 区 UI 反相渐变）
+        selectHint = new Label("选择协议");
+        selectHint.style.position = Position.Absolute;
+        selectHint.style.left = Length.Percent(20); selectHint.style.right = Length.Percent(20);
+        selectHint.style.bottom = 36;
+        selectHint.style.fontSize = 22;
+        selectHint.style.color = Color.white;
+        selectHint.style.unityTextAlign = TextAnchor.MiddleCenter;
+        selectHint.style.backgroundColor = new Color(0.03f, 0.04f, 0.05f, 0.72f);
+        selectHint.style.paddingTop = 10; selectHint.style.paddingBottom = 10;
+        selectHint.pickingMode = PickingMode.Ignore;
+        root.Add(selectHint);
 
         RefreshCards();
         RefreshMinimap();
@@ -369,6 +513,17 @@ public sealed class GameBootstrap : MonoBehaviour
             el.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain);
         }
         return el;
+    }
+
+    private void UpdateSelectHint()
+    {
+        if (selectHint == null || factionWall == null) return;
+        string id = factionWall.HoveredFaction;
+        if (id == null) { selectHint.text = "选择协议"; return; }
+        var def = GameData.Faction(id);
+        selectHint.text = factionWall.HoveredUnlocked
+            ? "【" + def.Name + "】" + def.Tagline
+            : "【" + def.Name + "】尚未解锁";
     }
 
     private float hudTimer;

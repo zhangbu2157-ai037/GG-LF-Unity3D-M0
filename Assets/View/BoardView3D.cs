@@ -65,13 +65,22 @@ namespace GeneGearView
             BuildSceneDetail();
         }
 
+        // 战斗场景 Y 的相机位姿（阵营选择 X 与 Y 仅相差此视角变换）
+        public void BattleCameraPose(out Vector3 pos, out Quaternion rot)
+        {
+            float span = Mathf.Max(sim.Rows, sim.Cols);
+            pos = new Vector3(0f, span * 1.15f, -span * 0.95f);
+            rot = Quaternion.LookRotation(Vector3.zero - pos);
+        }
+
         private void FrameCamera()
         {
             var cam = Camera.main;
             if (cam == null) return;
-            float span = Mathf.Max(sim.Rows, sim.Cols);
-            cam.transform.position = new Vector3(0f, span * 1.15f, -span * 0.95f);
-            cam.transform.LookAt(Vector3.zero);
+            Vector3 pos; Quaternion rot;
+            BattleCameraPose(out pos, out rot);
+            cam.transform.position = pos;
+            cam.transform.rotation = rot;
         }
 
         private void BuildSceneDetail()
