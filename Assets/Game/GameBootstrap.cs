@@ -19,6 +19,10 @@ public sealed class GameBootstrap : MonoBehaviour
     private readonly System.Collections.Generic.Dictionary<string, Button> categoryButtons =
         new System.Collections.Generic.Dictionary<string, Button>();
     private Image minimapImage;
+    // D 区卡牌按键引用：只更新样式/文字，不重建列表（防闪烁/滚动重置）
+    private sealed class CardButtonRefs { public Button Btn; public VisualElement Icon; public Label Label; }
+    private readonly System.Collections.Generic.Dictionary<string, CardButtonRefs> cardButtons =
+        new System.Collections.Generic.Dictionary<string, CardButtonRefs>();
     private Texture2D minimapTex;
     private VisualElement settlePanel;
     private Label settleText;
@@ -274,6 +278,7 @@ public sealed class GameBootstrap : MonoBehaviour
     {
         if (cardRail == null || sim == null) return;
         cardRail.Clear();
+        cardButtons.Clear();
         foreach (var kv in categoryButtons)
             kv.Value.style.backgroundColor = kv.Key == selectedCategory
                 ? new Color(0.15f, 0.35f, 0.22f) : new Color(0.10f, 0.13f, 0.16f);
@@ -282,23 +287,75 @@ public sealed class GameBootstrap : MonoBehaviour
             if (slot.Def == null || slot.Def.Category != selectedCategory) continue;
             var def = slot.Def;
             string id = slot.DefId;
-            var btn = new Button(() => { selectedCard = id; RefreshCards(); });
+            var btn = new Button(() =>
+            {
+                selectedCard = id;
+                var av = sim.GetCardAvailability(id);
+                if (status != null)
+                    status.text = av.Available
+                        ? "已选【" + def.Name + "】费用 " + av.Cost.ToString("0") + "，点击 3D 地砖部署"
+                        : "【" + def.Name + "】暂不可用：" + av.Reason;
+                ApplyCardStyles();
+            });
             btn.style.flexDirection = FlexDirection.Row;
             btn.style.alignItems = Align.Center;
-            btn.Add(IconElement(ArtMap.CardIcon(id), 48));
-            var label = new Label((def != null ? def.Name : id) + "\n"
-                + (def != null ? def.Cost.ToString("0") : "?")
-                + (slot.Cooldown > 0 ? " (" + slot.Cooldown.ToString("0") + ")" : ""));
-            label.style.fontSize = 14; label.style.color = Color.white;
+            var icon = IconElement(ArtMap.CardIcon(id), 48);
+            btn.Add(icon);
+            var label = new Label();
+            label.style.fontSize = 14;
             label.style.marginLeft = 8;
             btn.Add(label);
             btn.style.height = 64; btn.style.minHeight = 44;
-            if (id == selectedCard)
-                btn.style.backgroundColor = new Color(0.15f, 0.35f, 0.22f);
             cardRail.Add(btn);
+            cardButtons[id] = new CardButtonRefs { Btn = btn, Icon = icon, Label = label };
         }
+        ApplyCardStyles();
     }
 
+    // 卡牌灰色状态：前置未满足/费用不足/冷却/唯一限制/阶段限制时置灰。
+    // 仍可点击选中查看原因。只改样式与文字，不重建列表。
+    private void ApplyCardStyles()
+    {
+        if (sim == null) return;
+        foreach (var slot in sim.Cards)
+        {
+            CardButtonRefs refs;
+            if (!cardButtons.TryGetValue(slot.DefId, out refs)) continue;
+            var def = slot.Def;
+            var av = sim.GetCardAvailability(slot.DefId);
+            bool selected = slot.DefId == selectedCard;
+            refs.Label.text = (def != null ? def.Name : slot.DefId) + "\n"
+                + av.Cost.ToString("0")
+                + (slot.Cooldown > 0 ? " (" + slot.Cooldown.ToString("0.0") + "s)" : "")
+                + (!av.Available && slot.Cooldown <= 0 ? " · " + av.Reason : "");
+            if (av.Available)
+            {
+                refs.Btn.style.backgroundColor = selected
+                    ? new Color(0.15f, 0.35f, 0.22f) : new Color(0.10f, 0.13f, 0.16f);
+                refs.Btn.style.borderTopColor = refs.Btn.style.borderBottomColor =
+                    refs.Btn.style.borderLeftColor = refs.Btn.style.borderRightColor =
+                    selected ? new Color(0.37f, 0.82f, 0.48f) : new Color(0.10f, 0.13f, 0.16f);
+                refs.Icon.style.opacity = 1f;
+                refs.Icon.style.unityBackgroundImageTintColor = Color.white;
+                refs.Label.style.color = Color.white;
+            }
+            else
+            {
+                // 置灰：暗灰背景 + 图标半透明降饱和 + 灰字；选中时保留绿边区分
+                refs.Btn.style.backgroundColor = selected
+                    ? new Color(0.16f, 0.20f, 0.17f) : new Color(0.08f, 0.09f, 0.10f);
+                refs.Btn.style.borderTopColor = refs.Btn.style.borderBottomColor =
+                    refs.Btn.style.borderLeftColor = refs.Btn.style.borderRightColor =
+                    selected ? new Color(0.37f, 0.82f, 0.48f) : new Color(0.08f, 0.09f, 0.10f);
+                refs.Icon.style.opacity = 0.35f;
+                refs.Icon.style.unityBackgroundImageTintColor = new Color(0.55f, 0.55f, 0.55f);
+                refs.Label.style.color = new Color(0.55f, 0.58f, 0.60f);
+            }
+            float bw = selected ? 2f : 0f;
+            refs.Btn.style.borderTopWidth = refs.Btn.style.borderBottomWidth =
+                refs.Btn.style.borderLeftWidth = refs.Btn.style.borderRightWidth = bw;
+        }
+    }
 
     private static VisualElement IconElement(Texture2D tex, float size)
     {
@@ -323,5 +380,6 @@ public sealed class GameBootstrap : MonoBehaviour
             + "   能量 " + sim.Energy.ToString("0") + "   核心 " + sim.Core.ToString("0")
             + "   击杀 " + sim.StatKills + "   阶段 " + sim.Phase;
         RefreshMinimap();
+        ApplyCardStyles(); // 能量/冷却变化实时置灰/恢复（0.25s 节奏，只改样式）
     }
 }

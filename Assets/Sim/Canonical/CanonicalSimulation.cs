@@ -202,6 +202,14 @@ namespace GeneGearSim.Canonical
         public bool Elite;
     }
 
+    // 卡牌当前可用性（只读查询，供 UI 置灰；不改 LastError、不改规则）
+    public sealed class CardAvailability
+    {
+        public bool Available;
+        public string Reason = "";
+        public double Cost; // 实际费用（含折扣）
+    }
+
     public sealed class DeployVerdict
     {
         public bool Ok;
@@ -643,6 +651,29 @@ namespace GeneGearSim.Canonical
                 if (u.Row <= row && row < u.Row + u.Size && u.Col <= col && col < u.Col + u.Size) return u;
             }
             return null;
+        }
+
+        // 与 CanPlay 部署前判定一致（不含落点相关：占地/根系/腐化/敌人占格）
+        public CardAvailability GetCardAvailability(string cardId)
+        {
+            var def = GameData.Card(cardId);
+            if (def == null) return new CardAvailability { Reason = "没有这张卡" };
+            double cost = EffectiveCost(def);
+            if (!Supported.Contains(cardId))
+                return new CardAvailability { Reason = "这张卡的原生规则尚未接入：" + def.Name, Cost = cost };
+            if (Phase != SimPhase.Prep && Phase != SimPhase.Wave)
+                return new CardAvailability { Reason = "当前阶段无法部署", Cost = cost };
+            var slot = Slot(cardId);
+            if (slot == null) return new CardAvailability { Reason = "没有这张卡", Cost = cost };
+            string availability = AvailabilityReason(def);
+            if (availability != "") return new CardAvailability { Reason = availability, Cost = cost };
+            if (def.Kind == "unit" && def.Unique && UnitCount(cardId) > 0)
+                return new CardAvailability { Reason = "全场只能存在 1 座【" + def.Name + "】", Cost = cost };
+            if (slot.Cooldown > 0)
+                return new CardAvailability { Reason = "冷却 " + slot.Cooldown.ToString("0.0") + "s", Cost = cost };
+            if (Energy < cost)
+                return new CardAvailability { Reason = "能量不足（需要 " + cost.ToString("0") + "）", Cost = cost };
+            return new CardAvailability { Available = true, Cost = cost };
         }
 
         public DeployVerdict CanPlay(string cardId, int row, int col)

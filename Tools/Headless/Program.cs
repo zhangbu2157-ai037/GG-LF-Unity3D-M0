@@ -22,6 +22,11 @@ internal static class Program
         for (int i = 0; i < 2000; i++) sim.Step();
         Console.WriteLine("after 100s phase=" + sim.Phase + " wave=" + sim.ActiveWaveId
             + " cleared=" + sim.ClearedWave + " kills=" + sim.StatKills + " core=" + sim.Core);
+        // 卡牌可用性只读查询（UI 置灰判定）
+        var av1 = sim.GetCardAvailability("sym_core");
+        Console.WriteLine("avail sym_core ok=" + av1.Available + " reason=" + av1.Reason + " cost=" + av1.Cost);
+        var av2 = sim.GetCardAvailability("sym_amp");
+        Console.WriteLine("avail sym_amp ok=" + av2.Available + " reason=" + av2.Reason + " cost=" + av2.Cost);
         Console.WriteLine("PASS canonical smoke");
         return 0;
     }
