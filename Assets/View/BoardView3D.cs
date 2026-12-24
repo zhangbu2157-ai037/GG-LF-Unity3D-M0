@@ -46,7 +46,7 @@ namespace GeneGearView
             var light = lightGo.AddComponent<Light>();
             light.type = LightType.Directional;
             light.intensity = 1.15f;
-            light.shadows = LightShadows.Soft;
+            light.shadows = LightShadows.None; // 占位阶段关阴影，避免标签/光标杠影
             lightGo.transform.rotation = Quaternion.Euler(50f, -35f, 0f);
             lightGo.transform.position = new Vector3(0f, 30f, 0f); // 方向光位置不影响光照，避免 Gizmo 图标落在棋盘上
 
