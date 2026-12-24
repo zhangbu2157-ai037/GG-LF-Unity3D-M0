@@ -57,7 +57,7 @@ namespace GeneGearView
             mat.SetFloat("_Glossiness", 0.35f);
             var r = p.GetComponent<Renderer>();
             r.sharedMaterial = mat;
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; // 占位模型不投影，避免异常杠影
             r.receiveShadows = true;
             return p;
         }
