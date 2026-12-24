@@ -251,20 +251,22 @@ public sealed class GameBootstrap : MonoBehaviour
         doc.panelSettings = panel;
         var root = doc.rootVisualElement;
         root.style.flexDirection = FlexDirection.Row;
+        root.style.height = Length.Percent(100);
         root.style.fontSize = 14; // 无主题样式时默认字号异常，显式设定
 
         // ===== A 区：最左侧 1/5 宽度，卡牌专用，纵向 B/C/D =====
         areaA = new VisualElement();
         areaA.style.width = Length.Percent(20);
+        areaA.style.height = Length.Percent(100);
         areaA.style.flexDirection = FlexDirection.Column;
         areaA.style.backgroundColor = new Color(0.03f, 0.04f, 0.05f, 0.94f);
         root.Add(areaA);
 
-        // B 区：宽高比恒定 1:1 小地图
+        // B 区：宽高比恒定 1:1 小地图，17x17 最大布局（每格 16px）
         var areaB = new VisualElement();
         areaB.style.aspectRatio = 1f;
         areaB.style.flexShrink = 0;
-        minimapTex = new Texture2D(224, 224, TextureFormat.RGBA32, false);
+        minimapTex = new Texture2D(MinimapCells * 16, MinimapCells * 16, TextureFormat.RGBA32, false);
         minimapImage = new Image { image = minimapTex, scaleMode = ScaleMode.StretchToFill };
         minimapImage.style.flexGrow = 1;
         areaB.Add(minimapImage);
@@ -322,9 +324,10 @@ public sealed class GameBootstrap : MonoBehaviour
         cardRail.style.flexGrow = 1;
         areaA.Add(cardRail);
 
-        // ===== 右侧：顶栏 HUD + 战场 + 状态栏 =====
+        // ===== 右侧：顶栏 HUD + 战场 + 底部信息栏（贴屏幕底边） =====
         var right = new VisualElement();
         right.style.flexGrow = 1;
+        right.style.height = Length.Percent(100);
         right.style.flexDirection = FlexDirection.Column;
         root.Add(right);
 
@@ -339,11 +342,16 @@ public sealed class GameBootstrap : MonoBehaviour
         spacer.style.flexGrow = 1;
         right.Add(spacer);
 
+        // 底部信息栏：spacer 撑满后贴右区底边，即屏幕底边，不悬空
         status = new Label("选卡后点击 3D 地砖部署");
         status.style.fontSize = 14;
         status.style.color = new Color(0.6f, 0.7f, 0.75f);
         status.style.backgroundColor = new Color(0.03f, 0.04f, 0.05f, 0.85f);
         status.style.paddingLeft = 14; status.style.paddingTop = 6; status.style.paddingBottom = 6;
+        status.style.flexShrink = 0;
+        status.style.marginLeft = 0; status.style.marginRight = 0;
+        status.style.marginTop = 0; status.style.marginBottom = 0;
+        status.pickingMode = PickingMode.Ignore; // 不挡战场射线点击
         right.Add(status);
 
         settlePanel = new VisualElement();
@@ -381,40 +389,66 @@ public sealed class GameBootstrap : MonoBehaviour
         RefreshMinimap();
     }
 
-    // B 区小地图：地形色 + 友方/敌方单位点
+    // B 区小地图：17x17 最大布局。最外一圈为地图边界（岩壁占位，观感用），
+    // 可用格子（sim.Rows x Cols，扩张 7/9/11/15）居中，边界与可用区之间为未开启暗色。
+    private const int MinimapCells = 17;
+
     private void RefreshMinimap()
     {
         if (minimapTex == null || sim == null || sim.Cells == null) return;
         int w = minimapTex.width, h = minimapTex.height;
+        int cellPx = w / MinimapCells;
+        int offCol = (MinimapCells - sim.Cols) / 2;
+        int offRow = (MinimapCells - sim.Rows) / 2;
+        var boundary = new Color(0.24f, 0.26f, 0.23f);   // 岩壁边界
+        var boundaryAlt = new Color(0.20f, 0.22f, 0.19f);
+        var unopened = new Color(0.05f, 0.07f, 0.06f);   // 未开启/未探索
+        var gridLine = new Color(0.03f, 0.04f, 0.04f);
         var px = new Color[w * h];
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
-                int col = Mathf.Clamp(x * sim.Cols / w, 0, sim.Cols - 1);
-                int row = Mathf.Clamp((h - 1 - y) * sim.Rows / h, 0, sim.Rows - 1);
-                var cell = sim.Cells[row, col];
-                px[y * w + x] = cell.Prion ? new Color(0.45f, 0.16f, 0.18f)
-                    : cell.Terrain == WebTerrain.Root ? new Color(0.13f, 0.38f, 0.22f)
-                    : cell.Terrain == WebTerrain.Space ? new Color(0.25f, 0.18f, 0.45f)
-                    : new Color(0.16f, 0.20f, 0.18f);
+                int mc = x / cellPx;                    // 小地图列 0..16
+                int mr = (h - 1 - y) / cellPx;          // 小地图行 0..16（下为 0，与战场一致）
+                Color color;
+                if (mc == 0 || mr == 0 || mc == MinimapCells - 1 || mr == MinimapCells - 1)
+                    color = ((mc + mr) & 1) == 0 ? boundary : boundaryAlt; // 棋盘格岩纹
+                else
+                {
+                    int col = mc - offCol, row = mr - offRow;
+                    if (col < 0 || row < 0 || col >= sim.Cols || row >= sim.Rows)
+                        color = unopened;
+                    else
+                    {
+                        var cell = sim.Cells[row, col];
+                        color = cell.Prion ? new Color(0.45f, 0.16f, 0.18f)
+                            : cell.Terrain == WebTerrain.Root ? new Color(0.13f, 0.38f, 0.22f)
+                            : cell.Terrain == WebTerrain.Space ? new Color(0.25f, 0.18f, 0.45f)
+                            : new Color(0.16f, 0.20f, 0.18f);
+                    }
+                }
+                // 格线：每格左/下边缘 1px 暗线，增强 17x17 布局可读性
+                if (x % cellPx == 0 || y % cellPx == 0) color = gridLine;
+                px[y * w + x] = color;
             }
         foreach (var u in sim.Units)
-            if (u.Alive) DrawDot(px, w, h, u.Col, u.Row, new Color(0.37f, 0.82f, 0.48f));
+            if (u.Alive) DrawDot(px, w, h, offCol + u.Col, offRow + u.Row, new Color(0.37f, 0.82f, 0.48f));
         foreach (var e in sim.Enemies)
-            if (e.Alive) DrawDot(px, w, h, e.ColF, e.Row, new Color(0.88f, 0.35f, 0.31f));
+            if (e.Alive) DrawDot(px, w, h, offCol + e.ColF, offRow + e.Row, new Color(0.88f, 0.35f, 0.31f));
         minimapTex.SetPixels(px);
         minimapTex.Apply();
     }
 
+    // col/row 为 17x17 小地图坐标（已含居中偏移）
     private void DrawDot(Color[] px, int w, int h, double col, double row, Color color)
     {
-        int cx = (int)((col + 0.5) / sim.Cols * w);
-        int cy = h - 1 - (int)((row + 0.5) / sim.Rows * h);
-        for (int dy = -5; dy <= 5; dy++)
-            for (int dx = -5; dx <= 5; dx++)
+        int cx = (int)((col + 0.5) / MinimapCells * w);
+        int cy = h - 1 - (int)((row + 0.5) / MinimapCells * h);
+        for (int dy = -4; dy <= 4; dy++)
+            for (int dx = -4; dx <= 4; dx++)
             {
                 int x = cx + dx, y = cy + dy;
-                if (x >= 0 && x < w && y >= 0 && y < h && dx * dx + dy * dy <= 25)
+                if (x >= 0 && x < w && y >= 0 && y < h && dx * dx + dy * dy <= 16)
                     px[y * w + x] = color;
             }
     }
