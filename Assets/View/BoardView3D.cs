@@ -1,0 +1,155 @@
+using System.Collections.Generic;
+using UnityEngine;
+using GeneGearSim.Canonical;
+
+// 真 3D 战场：地砖盒体（地形变色/高度）、实体模型池、射线拾取、选中高亮。
+namespace GeneGearView
+{
+    public sealed class BoardView3D : MonoBehaviour
+    {
+        private CanonicalSimulation sim;
+        private readonly ViewState view = new ViewState();
+        private GameObject[,] tiles;
+        private Renderer[,] tileRenderers;
+        private readonly Dictionary<int, GameObject> unitModels = new Dictionary<int, GameObject>();
+        private readonly Dictionary<int, GameObject> enemyModels = new Dictionary<int, GameObject>();
+        public int HoverRow = -1, HoverCol = -1;
+
+        public void Init(CanonicalSimulation simulation)
+        {
+            sim = simulation;
+            BuildEnvironment();
+            BuildTiles();
+        }
+
+        private void BuildEnvironment()
+        {
+            var cam = Camera.main;
+            if (cam == null)
+            {
+                var go = new GameObject("Main Camera");
+                go.tag = "MainCamera";
+                cam = go.AddComponent<Camera>();
+            }
+            float span = Mathf.Max(sim.Rows, sim.Cols);
+            cam.transform.position = new Vector3(0f, span * 1.15f, -span * 0.95f);
+            cam.transform.LookAt(Vector3.zero);
+            cam.fieldOfView = 42f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.03f, 0.04f, 0.05f);
+
+            var lightGo = new GameObject("Sun");
+            var light = lightGo.AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.intensity = 1.15f;
+            light.shadows = LightShadows.Soft;
+            lightGo.transform.rotation = Quaternion.Euler(50f, -35f, 0f);
+
+            var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            ground.name = "Ground";
+            ground.transform.position = new Vector3(0f, -0.16f, 0f);
+            ground.transform.localScale = new Vector3(4f, 1f, 4f);
+            Destroy(ground.GetComponent<Collider>());
+            var gm = new Material(Shader.Find("Standard"));
+            gm.color = new Color(0.05f, 0.08f, 0.07f);
+            ground.GetComponent<Renderer>().sharedMaterial = gm;
+        }
+
+        private void BuildTiles()
+        {
+            tiles = new GameObject[sim.Rows, sim.Cols];
+            tileRenderers = new Renderer[sim.Rows, sim.Cols];
+            for (int r = 0; r < sim.Rows; r++)
+                for (int c = 0; c < sim.Cols; c++)
+                {
+                    var tile = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    tile.name = "Tile_" + r + "_" + c;
+                    tile.transform.SetParent(transform);
+                    var pos = ViewState.CellToWorld(r, c, sim.Rows, sim.Cols);
+                    tile.transform.position = new Vector3(pos.x, -0.08f, pos.z);
+                    tile.transform.localScale = new Vector3(0.96f, 0.16f, 0.96f);
+                    var marker = tile.AddComponent<TileMarker>();
+                    marker.Row = r; marker.Col = c;
+                    tileRenderers[r, c] = tile.GetComponent<Renderer>();
+                    tileRenderers[r, c].receiveShadow = true;
+                    tiles[r, c] = tile;
+                }
+        }
+
+        public void Refresh(float dt)
+        {
+            if (sim == null) return;
+            view.Sync(sim, dt);
+            SyncModels(view.Units, unitModels, false);
+            SyncModels(view.Enemies, enemyModels, true);
+            RefreshTiles();
+        }
+
+        private void SyncModels(Dictionary<int, EntityViewState> states,
+                                Dictionary<int, GameObject> models, bool isEnemy)
+        {
+            var dead = new List<int>();
+            foreach (var kv in models) if (!states.ContainsKey(kv.Key)) dead.Add(kv.Key);
+            foreach (var id in dead) { Destroy(models[id]); models.Remove(id); }
+
+            foreach (var kv in states)
+            {
+                GameObject model;
+                if (!models.TryGetValue(kv.Key, out model))
+                {
+                    model = ModelFactory3D.Build(kv.Value.Faction, isEnemy);
+                    model.transform.SetParent(transform);
+                    models[kv.Key] = model;
+                }
+                model.transform.position = kv.Value.SmoothPos;
+                model.transform.rotation = Quaternion.Euler(0f, kv.Value.FacingYaw, 0f);
+                ModelFactory3D.ApplyPose(model, kv.Value.Pose, Time.time + kv.Key);
+            }
+        }
+
+        private void RefreshTiles()
+        {
+            for (int r = 0; r < sim.Rows; r++)
+                for (int c = 0; c < sim.Cols; c++)
+                {
+                    var cell = sim.Cells[r, c];
+                    Color color;
+                    float height = 0.16f;
+                    if (cell.Prion) { color = new Color(0.45f, 0.16f, 0.18f); height = 0.10f; }
+                    else if (cell.Terrain == WebTerrain.Root) { color = new Color(0.13f, 0.38f, 0.22f); height = 0.22f; }
+                    else if (cell.Terrain == WebTerrain.Space) { color = new Color(0.25f, 0.18f, 0.45f); height = 0.20f; }
+                    else color = (r + c) % 2 == 0 ? new Color(0.16f, 0.30f, 0.20f) : new Color(0.13f, 0.25f, 0.17f);
+                    if (r == HoverRow && c == HoverCol) color = Color.Lerp(color, Color.white, 0.35f);
+                    var mat = tileRenderers[r, c].sharedMaterial;
+                    if (mat == null || mat.name != "TileMat")
+                    {
+                        mat = new Material(Shader.Find("Standard")) { name = "TileMat" };
+                        tileRenderers[r, c].sharedMaterial = mat;
+                    }
+                    mat.color = color;
+                    var t = tiles[r, c].transform;
+                    t.localScale = new Vector3(0.96f, height, 0.96f);
+                    t.position = new Vector3(t.position.x, -height * 0.5f, t.position.z);
+                }
+        }
+
+        public bool PickTile(Vector2 screenPos, out int row, out int col)
+        {
+            row = col = -1;
+            var cam = Camera.main;
+            if (cam == null) return false;
+            Ray ray = cam.ScreenPointToRay(screenPos);
+            RaycastHit hit;
+            if (!Physics.Raycast(ray, out hit, 100f)) return false;
+            var marker = hit.collider.GetComponent<TileMarker>();
+            if (marker == null) return false;
+            row = marker.Row; col = marker.Col;
+            return true;
+        }
+    }
+
+    public sealed class TileMarker : MonoBehaviour
+    {
+        public int Row, Col;
+    }
+}
