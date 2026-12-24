@@ -157,8 +157,15 @@ public sealed class GameBootstrap : MonoBehaviour
                 selectedCategory = catId;
                 selectedCard = FirstCardInCategory(catId);
                 RefreshCards();
-            }) { text = cat.Name };
-            btn.style.fontSize = 15; btn.style.color = Color.white;
+            });
+            btn.style.flexDirection = FlexDirection.Row;
+            btn.style.alignItems = Align.Center;
+            btn.style.justifyContent = Justify.Center;
+            btn.Add(IconElement(ArtMap.CategoryIcon(catId), 22));
+            var catLabel = new Label(cat.Name);
+            catLabel.style.fontSize = 15; catLabel.style.color = Color.white;
+            catLabel.style.marginLeft = 4;
+            btn.Add(catLabel);
             btn.style.flexGrow = 1; btn.style.minHeight = 44;
             categoryButtons[catId] = btn;
             catRow.Add(btn);
@@ -275,16 +282,35 @@ public sealed class GameBootstrap : MonoBehaviour
             if (slot.Def == null || slot.Def.Category != selectedCategory) continue;
             var def = slot.Def;
             string id = slot.DefId;
-            var btn = new Button(() => { selectedCard = id; RefreshCards(); })
-            {
-                text = (def != null ? def.Name : id) + "\n" + (def != null ? def.Cost.ToString("0") : "?")
-                       + (slot.Cooldown > 0 ? " (" + slot.Cooldown.ToString("0") + ")" : "")
-            };
-            btn.style.fontSize = 14; btn.style.color = Color.white; btn.style.height = 64; btn.style.minHeight = 44;
+            var btn = new Button(() => { selectedCard = id; RefreshCards(); });
+            btn.style.flexDirection = FlexDirection.Row;
+            btn.style.alignItems = Align.Center;
+            btn.Add(IconElement(ArtMap.CardIcon(id), 48));
+            var label = new Label((def != null ? def.Name : id) + "\n"
+                + (def != null ? def.Cost.ToString("0") : "?")
+                + (slot.Cooldown > 0 ? " (" + slot.Cooldown.ToString("0") + ")" : ""));
+            label.style.fontSize = 14; label.style.color = Color.white;
+            label.style.marginLeft = 8;
+            btn.Add(label);
+            btn.style.height = 64; btn.style.minHeight = 44;
             if (id == selectedCard)
                 btn.style.backgroundColor = new Color(0.15f, 0.35f, 0.22f);
             cardRail.Add(btn);
         }
+    }
+
+
+    private static VisualElement IconElement(Texture2D tex, float size)
+    {
+        var el = new VisualElement();
+        el.style.width = size; el.style.height = size;
+        el.style.flexShrink = 0;
+        if (tex != null)
+        {
+            el.style.backgroundImage = new StyleBackground(tex);
+            el.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain);
+        }
+        return el;
     }
 
     private float hudTimer;
