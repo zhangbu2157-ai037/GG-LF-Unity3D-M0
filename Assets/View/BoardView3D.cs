@@ -15,6 +15,7 @@ namespace GeneGearView
         private readonly Dictionary<int, GameObject> enemyModels = new Dictionary<int, GameObject>();
         public int HoverRow = -1, HoverCol = -1;
         private GameObject cursor3d;
+        private readonly Dictionary<int, GameObject> hpBars = new Dictionary<int, GameObject>();
         private Material cursorMat;
 
         public void Init(CanonicalSimulation simulation)
@@ -144,7 +145,12 @@ namespace GeneGearView
         {
             var dead = new List<int>();
             foreach (var kv in models) if (!states.ContainsKey(kv.Key)) dead.Add(kv.Key);
-            foreach (var id in dead) { Destroy(models[id]); models.Remove(id); }
+            foreach (var id in dead)
+            {
+                GameObject barGo;
+                if (hpBars.TryGetValue(models[id].GetInstanceID(), out barGo)) Destroy(barGo);
+                Destroy(models[id]); models.Remove(id);
+            }
 
             foreach (var kv in states)
             {
@@ -174,18 +180,19 @@ namespace GeneGearView
         // 实体头顶血条 + 状态变量文字（占位模型阶段的信息展示）
         private void UpdateHpBar(GameObject model, EntityViewState s, bool isEnemy)
         {
-            var bar = model.transform.Find("HpBar");
+            GameObject barGo;
+            Transform bar = hpBars.TryGetValue(model.GetInstanceID(), out barGo) ? barGo.transform : null;
             if (bar == null)
             {
                 var root = new GameObject("HpBar");
-                root.transform.SetParent(model.transform);
-                root.transform.localPosition = new Vector3(0f, 1.55f, 0f);
+                root.transform.SetParent(transform); // 不挂模型，避免姿态倾斜把标签甩偏
+                root.transform.localPosition = model.transform.position + Vector3.up * 1.55f;
                 var bg = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 bg.name = "Bg"; bg.transform.SetParent(root.transform);
                 bg.transform.localScale = new Vector3(0.84f, 0.1f, 0.02f);
                 Destroy(bg.GetComponent<Collider>());
-                var bgMat = new Material(Shader.Find("Unlit/Transparent"));
-                bgMat.color = new Color(0.08f, 0.09f, 0.1f, 0.55f);
+                var bgMat = new Material(Shader.Find("Unlit/Color"));
+                bgMat.color = new Color(0.08f, 0.09f, 0.1f);
                 bg.GetComponent<Renderer>().sharedMaterial = bgMat;
                 NoShadow(bg);
                 var fg = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -203,7 +210,9 @@ namespace GeneGearView
                 tm.color = Color.white;
                 NoShadow(textGo);
                 bar = root.transform;
+                hpBars[model.GetInstanceID()] = root;
             }
+            bar.position = model.transform.position + Vector3.up * 1.55f;
             var fgT = bar.Find("Fg");
             float frac = Mathf.Clamp01(s.HpFrac);
             fgT.localScale = new Vector3(0.8f * frac, 0.07f, 0.02f);
