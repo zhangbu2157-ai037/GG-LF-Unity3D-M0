@@ -14,12 +14,15 @@ namespace GeneGearView
         private readonly Dictionary<int, GameObject> unitModels = new Dictionary<int, GameObject>();
         private readonly Dictionary<int, GameObject> enemyModels = new Dictionary<int, GameObject>();
         public int HoverRow = -1, HoverCol = -1;
+        private GameObject cursor3d;
+        private Material cursorMat;
 
         public void Init(CanonicalSimulation simulation)
         {
             sim = simulation;
             BuildEnvironment();
             BuildTiles();
+            BuildCursor();
         }
 
         private void BuildEnvironment()
@@ -76,6 +79,53 @@ namespace GeneGearView
                 }
         }
 
+        // 浮动 3D 光标：贴在悬停地砖顶面上的发光边框，轻微上下浮动+呼吸缩放
+        private void BuildCursor()
+        {
+            cursor3d = new GameObject("Cursor3D");
+            cursor3d.transform.SetParent(transform);
+            cursorMat = new Material(Shader.Find("Unlit/Color"));
+            cursorMat.color = new Color(0.37f, 0.82f, 0.48f); // 共生绿
+            float t = 0.07f, s = 0.52f;
+            var edges = new[]
+            {
+                new Vector3(0f, 0f, s), new Vector3(0f, 0f, -s),
+                new Vector3(s, 0f, 0f), new Vector3(-s, 0f, 0f)
+            };
+            for (int i = 0; i < 4; i++)
+            {
+                var bar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                bar.transform.SetParent(cursor3d.transform);
+                bar.transform.localPosition = edges[i];
+                bar.transform.localScale = i < 2
+                    ? new Vector3(1.1f, 0.03f, t)
+                    : new Vector3(t, 0.03f, 1.1f);
+                Destroy(bar.GetComponent<Collider>());
+                bar.GetComponent<Renderer>().sharedMaterial = cursorMat;
+            }
+            // 中心小菱形标记
+            var dot = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            dot.transform.SetParent(cursor3d.transform);
+            dot.transform.localScale = new Vector3(0.14f, 0.03f, 0.14f);
+            dot.transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
+            Destroy(dot.GetComponent<Collider>());
+            dot.GetComponent<Renderer>().sharedMaterial = cursorMat;
+            cursor3d.SetActive(false);
+        }
+
+        private void RefreshCursor()
+        {
+            bool show = HoverRow >= 0 && HoverCol >= 0
+                        && HoverRow < sim.Rows && HoverCol < sim.Cols;
+            cursor3d.SetActive(show);
+            if (!show) return;
+            var pos = ViewState.CellToWorld(HoverRow, HoverCol, sim.Rows, sim.Cols);
+            float bob = 0.06f + Mathf.Sin(Time.time * 4f) * 0.025f;
+            cursor3d.transform.position = new Vector3(pos.x, bob, pos.z);
+            float pulse = 1f + Mathf.Sin(Time.time * 4f) * 0.04f;
+            cursor3d.transform.localScale = new Vector3(pulse, 1f, pulse);
+        }
+
         public void Refresh(float dt)
         {
             if (sim == null) return;
@@ -83,6 +133,7 @@ namespace GeneGearView
             SyncModels(view.Units, unitModels, false);
             SyncModels(view.Enemies, enemyModels, true);
             RefreshTiles();
+            RefreshCursor();
         }
 
         private void SyncModels(Dictionary<int, EntityViewState> states,
