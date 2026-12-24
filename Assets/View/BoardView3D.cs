@@ -15,7 +15,7 @@ namespace GeneGearView
         private readonly Dictionary<int, GameObject> enemyModels = new Dictionary<int, GameObject>();
         public int HoverRow = -1, HoverCol = -1;
         private GameObject cursor3d;
-        private readonly Dictionary<EntityId, GameObject> hpBars = new Dictionary<int, GameObject>();
+        private readonly Dictionary<EntityId, GameObject> hpBars = new Dictionary<EntityId, GameObject>();
         private Material cursorMat;
 
         public void Init(CanonicalSimulation simulation)
