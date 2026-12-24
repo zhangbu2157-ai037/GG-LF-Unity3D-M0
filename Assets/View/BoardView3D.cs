@@ -40,22 +40,23 @@ namespace GeneGearView
             cam.transform.LookAt(Vector3.zero);
             cam.fieldOfView = 42f;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.16f, 0.22f, 0.19f); // 峡谷雾色
+            cam.backgroundColor = new Color(0.05f, 0.08f, 0.07f); // 阴湿峡谷深色背景
             // 阴湿峡谷氛围：雾 + 顶部透光
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.42f, 0.52f, 0.46f);
-            RenderSettings.fogDensity = 0.028f;
+            RenderSettings.fogColor = new Color(0.13f, 0.19f, 0.16f);
+            RenderSettings.fogDensity = 0.035f;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.45f, 0.55f, 0.48f);
-            RenderSettings.ambientEquatorColor = new Color(0.25f, 0.32f, 0.26f);
-            RenderSettings.ambientGroundColor = new Color(0.10f, 0.14f, 0.10f);
+            RenderSettings.ambientSkyColor = new Color(0.16f, 0.22f, 0.18f);
+            RenderSettings.ambientEquatorColor = new Color(0.09f, 0.13f, 0.10f);
+            RenderSettings.ambientGroundColor = new Color(0.03f, 0.05f, 0.03f);
+            RenderSettings.ambientIntensity = 0.7f;
 
             var lightGo = new GameObject("Sun");
             var light = lightGo.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.intensity = 1.05f;
-            light.color = new Color(1f, 0.96f, 0.86f); // 顶部透下的暖白光
+            light.intensity = 0.62f;
+            light.color = new Color(0.82f, 0.92f, 0.84f); // 峡谷顶部透下的冷绿光
             light.shadows = LightShadows.Soft;
             lightGo.transform.rotation = Quaternion.Euler(62f, -28f, 0f); // 近垂直入峡谷
             lightGo.transform.position = new Vector3(0f, 30f, 0f); // 方向光位置不影响光照，避免 Gizmo 图标落在棋盘上
@@ -250,11 +251,11 @@ namespace GeneGearView
                     var cell = sim.Cells[r, c];
                     Color color; Color emission = Color.black;
                     float height = 0.16f;
-                    if (cell.Prion) { color = new Color(0.85f, 0.38f, 0.36f); emission = new Color(0.30f, 0.04f, 0.04f); height = 0.10f; }
-                    else if (cell.Terrain == WebTerrain.Root) { color = new Color(0.55f, 1.05f, 0.62f); emission = new Color(0.03f, 0.16f, 0.05f); height = 0.22f; }
-                    else if (cell.Terrain == WebTerrain.Space) { color = new Color(0.72f, 0.58f, 1.10f); emission = new Color(0.10f, 0.05f, 0.24f); height = 0.20f; }
-                    else color = (r + c) % 2 == 0 ? new Color(1.02f, 1.02f, 0.98f) : new Color(0.92f, 0.94f, 0.90f);
-                    if (r == HoverRow && c == HoverCol) color = Color.Lerp(color, Color.white, 0.35f);
+                    if (cell.Prion) { color = new Color(0.55f, 0.22f, 0.20f); emission = new Color(0.12f, 0.02f, 0.02f); height = 0.10f; }
+                    else if (cell.Terrain == WebTerrain.Root) { color = new Color(0.30f, 0.54f, 0.32f); emission = new Color(0.01f, 0.05f, 0.015f); height = 0.22f; } // 深绿叠加，不荧光
+                    else if (cell.Terrain == WebTerrain.Space) { color = new Color(0.44f, 0.36f, 0.64f); emission = new Color(0.04f, 0.02f, 0.10f); height = 0.20f; }
+                    else color = (r + c) % 2 == 0 ? new Color(0.64f, 0.66f, 0.62f) : new Color(0.56f, 0.59f, 0.55f); // 暗湿石面
+                    if (r == HoverRow && c == HoverCol) color = Color.Lerp(color, Color.white, 0.22f);
                     var mat = tileRenderers[r, c].sharedMaterial; // 每砖独立石纹材质实例
                     mat.color = color;
                     mat.SetColor("_EmissionColor", emission);

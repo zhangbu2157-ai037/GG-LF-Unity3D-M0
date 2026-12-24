@@ -50,18 +50,18 @@ namespace GeneGearView
                     float large = Fbm(u * 4f, v * 4f, 11);
                     // 石面：灰青色，潮湿处更深
                     float wet = Mathf.Clamp01((large - 0.42f) * 2.2f);
-                    Color c = Color.Lerp(new Color(0.42f, 0.45f, 0.42f),
-                                         new Color(0.20f, 0.23f, 0.21f), wet);
-                    c *= 0.75f + grain * 0.55f;
+                    Color c = Color.Lerp(new Color(0.30f, 0.33f, 0.30f),
+                                         new Color(0.13f, 0.16f, 0.14f), wet);
+                    c *= 0.65f + grain * 0.5f;
                     // 裂纹：噪声等值线
                     float crack = Mathf.Abs(Fbm(u * 6f, v * 6f, 29) - 0.5f);
                     if (crack < 0.012f) c *= 0.45f;
                     // 苔藓：边缘与低洼处更密
                     float edge = Mathf.Min(Mathf.Min(u, 1f - u), Mathf.Min(v, 1f - v));
                     float moss = Fbm(u * 9f, v * 9f, 47) + (0.16f - edge) * 1.6f;
-                    if (moss > 0.78f)
-                        c = Color.Lerp(c, new Color(0.16f, 0.34f, 0.13f),
-                                       Mathf.Clamp01((moss - 0.78f) * 4f));
+                    if (moss > 0.72f)
+                        c = Color.Lerp(c, new Color(0.08f, 0.22f, 0.07f),
+                                       Mathf.Clamp01((moss - 0.72f) * 3.5f));
                     // 边缘暗角（倒角/缝隙感）
                     if (edge < 0.035f) c *= 0.55f + edge / 0.035f * 0.45f;
                     px[y * n + x] = c;
@@ -83,13 +83,13 @@ namespace GeneGearView
                     float u = x / (float)n, v = y / (float)n;
                     float strata = Noise(u * 3f, v * 26f, 7);           // 岩层
                     float grain = Fbm(u * 16f, v * 16f, 13);
-                    Color c = Color.Lerp(new Color(0.23f, 0.24f, 0.21f),
-                                         new Color(0.45f, 0.44f, 0.38f), strata);
-                    c *= 0.7f + grain * 0.6f;
+                    Color c = Color.Lerp(new Color(0.10f, 0.12f, 0.10f),
+                                         new Color(0.24f, 0.26f, 0.21f), strata);
+                    c *= 0.6f + grain * 0.55f;
                     float moss = Fbm(u * 8f, v * 8f, 53);
-                    if (moss > 0.72f && v > 0.35f)                        // 上部苔藓
-                        c = Color.Lerp(c, new Color(0.15f, 0.32f, 0.12f),
-                                       Mathf.Clamp01((moss - 0.72f) * 3.5f));
+                    if (moss > 0.60f && v > 0.22f)                        // 苔藓重覆盖
+                        c = Color.Lerp(c, new Color(0.07f, 0.20f, 0.06f),
+                                       Mathf.Clamp01((moss - 0.60f) * 3f));
                     px[y * n + x] = c;
                 }
             rockTex.SetPixels(px); rockTex.Apply();
@@ -102,21 +102,21 @@ namespace GeneGearView
             var tex = new Texture2D(n, n, TextureFormat.RGBA32, true);
             var px = new Color[n * n];
             for (int i = 0; i < px.Length; i++) px[i] = new Color(0, 0, 0, 0);
-            int blades = fern ? 9 : 26;
+            int blades = fern ? 13 : 42;
             for (int b = 0; b < blades; b++)
             {
                 float bx = 0.5f + (float)(rng.NextDouble() - 0.5) * (fern ? 0.25f : 0.85f);
                 float lean = (float)(rng.NextDouble() - 0.5) * (fern ? 1.5f : 0.7f);
                 float h = fern ? 0.95f : 0.55f + (float)rng.NextDouble() * 0.45f;
-                Color col = Color.Lerp(new Color(0.10f, 0.26f, 0.09f),
-                                       new Color(0.35f, 0.55f, 0.20f), (float)rng.NextDouble());
+                Color col = Color.Lerp(new Color(0.04f, 0.14f, 0.04f),
+                                       new Color(0.16f, 0.33f, 0.10f), (float)rng.NextDouble());
                 int steps = 60;
                 for (int s = 0; s < steps; s++)
                 {
                     float t = s / (float)steps;
                     float x = bx + lean * t * t * 0.5f;
                     float y = t * h;
-                    float w = (fern ? 0.055f * (1f - t * 0.7f) : 0.016f * (1f - t));
+                    float w = (fern ? 0.075f * (1f - t * 0.7f) : 0.026f * (1f - t));
                     // 蕨叶羽片：横向锯齿
                     if (fern) w *= 0.55f + 0.45f * Mathf.Sin(t * 40f);
                     int xi = Mathf.RoundToInt(x * n), yi = Mathf.RoundToInt(y * n);
@@ -144,8 +144,8 @@ namespace GeneGearView
                 {
                     float dx = x / (float)n - 0.5f, dy = y / (float)n - 0.5f;
                     float d = Mathf.Sqrt(dx * dx + dy * dy) * 2f;
-                    float a = Mathf.Clamp01(1f - d) * 0.32f;
-                    px[y * n + x] = new Color(0.82f, 0.88f, 0.85f, a);
+                    float a = Mathf.Clamp01(1f - d) * 0.22f;
+                    px[y * n + x] = new Color(0.55f, 0.65f, 0.60f, a);
                 }
             mistTex.SetPixels(px); mistTex.Apply();
             return mistTex;
@@ -156,7 +156,7 @@ namespace GeneGearView
         {
             var m = new Material(Shader.Find("Standard"));
             m.mainTexture = StoneTexture();
-            m.SetFloat("_Glossiness", 0.55f);   // 潮湿反光
+            m.SetFloat("_Glossiness", 0.65f);   // 潮湿反光
             m.SetFloat("_Metallic", 0.05f);
             return m;
         }
@@ -164,7 +164,7 @@ namespace GeneGearView
         {
             var m = new Material(Shader.Find("Standard"));
             m.mainTexture = RockTexture();
-            m.SetFloat("_Glossiness", 0.25f);
+            m.SetFloat("_Glossiness", 0.38f); // 湿岩面
             return m;
         }
         private static Material PlantMaterial(bool fern)
@@ -220,18 +220,18 @@ namespace GeneGearView
             // 水面：半透明深绿 + 潮湿高光，纹理滚动模拟涟漪
             waterMat = new Material(Shader.Find("Standard"));
             waterMat.mainTexture = RockTexture();
-            waterMat.color = new Color(0.10f, 0.22f, 0.18f, 0.78f);
+            waterMat.color = new Color(0.05f, 0.16f, 0.12f, 0.90f);
             waterMat.SetFloat("_Mode", 3f);      // Transparent
             waterMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
             waterMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
             waterMat.SetInt("_ZWrite", 0);
             waterMat.EnableKeyword("_ALPHABLEND_ON");
             waterMat.renderQueue = 3000;
-            waterMat.SetFloat("_Glossiness", 0.92f);
-            waterMat.SetFloat("_Metallic", 0.35f);
+            waterMat.SetFloat("_Glossiness", 0.96f);
+            waterMat.SetFloat("_Metallic", 0.55f);
             waterMat.mainTextureScale = new Vector2(6f, 6f);
             Deco(parent, PrimitiveType.Plane, "Water",
-                 new Vector3(0f, -0.72f, 0f), new Vector3(4.5f, 1f, 4.5f), waterMat);
+                 new Vector3(0f, -0.58f, 0f), new Vector3(5.5f, 1f, 5.5f), waterMat); // 水位贴近平台基座，可见深绿反光带
 
             // 峡谷岩壁：左右+后方堆叠岩石块，前方低矮不遮挡
             for (int side = -1; side <= 1; side += 2)
@@ -267,16 +267,16 @@ namespace GeneGearView
             }
 
             // 植被：平台四周水边芦苇/蕨类/草丛（交叉面片）
-            for (int i = 0; i < 130; i++)
+            for (int i = 0; i < 240; i++)
             {
                 float ang = (float)rng.NextDouble() * Mathf.PI * 2f;
-                float rx = hw + 0.75f + (float)rng.NextDouble() * 1.5f;
-                float rz = hd + 0.75f + (float)rng.NextDouble() * 1.5f;
-                var pos = new Vector3(Mathf.Cos(ang) * rx, -0.72f, Mathf.Sin(ang) * rz);
+                float rx = hw + 0.6f + (float)rng.NextDouble() * 1.7f;
+                float rz = hd + 0.6f + (float)rng.NextDouble() * 1.7f;
+                var pos = new Vector3(Mathf.Cos(ang) * rx, -0.60f, Mathf.Sin(ang) * rz);
                 if (pos.z < -hd - 0.4f && Mathf.Abs(pos.x) < hw) pos.y = -0.85f; // 前方压低
                 bool isFern = rng.NextDouble() < 0.4;
-                float s = isFern ? 0.9f + (float)rng.NextDouble() * 0.7f
-                                 : 0.6f + (float)rng.NextDouble() * 0.6f;
+                float s = isFern ? 1.1f + (float)rng.NextDouble() * 0.8f
+                                 : 0.8f + (float)rng.NextDouble() * 0.7f;
                 for (int k = 0; k < 2; k++)
                 {
                     var q = Deco(parent, PrimitiveType.Quad, isFern ? "Fern" : "Reeds",
@@ -289,7 +289,7 @@ namespace GeneGearView
 
             // 藤蔓：后壁/侧壁垂落 + 平台边缘爬藤
             var vineMat = new Material(Shader.Find("Standard"));
-            vineMat.color = new Color(0.14f, 0.30f, 0.11f);
+            vineMat.color = new Color(0.07f, 0.18f, 0.06f);
             vineMat.SetFloat("_Glossiness", 0.2f);
             for (int i = 0; i < 42; i++)
             {
@@ -302,7 +302,7 @@ namespace GeneGearView
                                   2.2f - len * 0.5f,
                                   (float)(rng.NextDouble() * 2 - 1) * hd);
                 Deco(parent, PrimitiveType.Cylinder, "Vine", pos,
-                     new Vector3(0.035f, len * 0.5f, 0.035f), vineMat,
+                     new Vector3(0.05f, len * 0.5f, 0.05f), vineMat,
                      Quaternion.Euler((float)rng.NextDouble() * 10f - 5f, 0f,
                                       (float)rng.NextDouble() * 10f - 5f));
                 // 藤尖叶簇
@@ -313,7 +313,8 @@ namespace GeneGearView
             }
             // 平台边缘苔藓斑（扁球，贴边不进格中心）
             var mossMat = new Material(Shader.Find("Standard"));
-            mossMat.color = new Color(0.15f, 0.33f, 0.12f);
+            mossMat.mainTexture = RockTexture();
+            mossMat.color = new Color(0.35f, 0.75f, 0.30f); // 乘深色岩纹后为深绿不规则斑
             mossMat.SetFloat("_Glossiness", 0.3f);
             for (int i = 0; i < 46; i++)
             {
@@ -321,8 +322,9 @@ namespace GeneGearView
                 var pos = new Vector3(Mathf.Cos(ang) * (hw + 0.32f), -0.18f,
                                       Mathf.Sin(ang) * (hd + 0.32f));
                 Deco(parent, PrimitiveType.Sphere, "MossPatch", pos,
-                     new Vector3(0.5f, 0.12f, 0.5f) * (0.6f + (float)rng.NextDouble()),
-                     mossMat);
+                     new Vector3(0.45f + (float)rng.NextDouble() * 0.75f, 0.08f,
+                                 0.32f + (float)rng.NextDouble() * 0.55f),
+                     mossMat, Quaternion.Euler(0f, (float)rng.NextDouble() * 180f, 0f));
             }
 
             // 薄雾：后方水面与峡谷深处水平雾片，缓慢漂移
