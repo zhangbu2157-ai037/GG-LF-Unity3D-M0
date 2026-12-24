@@ -38,6 +38,30 @@ public sealed class GameBootstrap : MonoBehaviour
 
     private void Update()
     {
+        // 战场点击走屏幕像素坐标射线（UI Toolkit 的 e.position 是面板坐标，
+        // 与 ScreenPointToRay 不兼容，曾导致无法部署）。避开顶栏与底部卡牌区。
+        if (Input.GetMouseButtonDown(0))
+        {
+            Vector3 mp = Input.mousePosition;
+            if (mp.y > Screen.height * 0.14f && mp.y < Screen.height * 0.92f)
+            {
+                int r, c;
+                if (board.PickTile(new Vector2(mp.x, mp.y), out r, out c))
+                {
+                    if (selectedCard != null && sim.TryDeploy(selectedCard, r, c))
+                        status.text = "已部署 " + selectedCard + " @ " + r + "," + c;
+                    else
+                        status.text = "无法部署：" + sim.LastError;
+                    RefreshCards();
+                }
+            }
+        }
+        if (board != null)
+        {
+            int hr, hc;
+            if (board.PickTile(new Vector2(Input.mousePosition.x, Input.mousePosition.y), out hr, out hc))
+            { board.HoverRow = hr; board.HoverCol = hc; }
+        }
         if (sim.Phase == SimPhase.Prep || sim.Phase == SimPhase.Wave)
         {
             acc += Time.deltaTime;
