@@ -159,6 +159,15 @@ namespace GeneGearView
             }
         }
 
+        // 标签类半透明贴图：不投射/不接收阴影，避免异常黑影
+        private static void NoShadow(GameObject go)
+        {
+            var r = go.GetComponent<Renderer>();
+            if (r == null) return;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+        }
+
         // 实体头顶血条 + 状态变量文字（占位模型阶段的信息展示）
         private void UpdateHpBar(GameObject model, EntityViewState s, bool isEnemy)
         {
@@ -172,13 +181,15 @@ namespace GeneGearView
                 bg.name = "Bg"; bg.transform.SetParent(root.transform);
                 bg.transform.localScale = new Vector3(0.84f, 0.1f, 0.02f);
                 Destroy(bg.GetComponent<Collider>());
-                var bgMat = new Material(Shader.Find("Unlit/Color"));
-                bgMat.color = new Color(0.08f, 0.09f, 0.1f);
+                var bgMat = new Material(Shader.Find("Unlit/Transparent"));
+                bgMat.color = new Color(0.08f, 0.09f, 0.1f, 0.55f);
                 bg.GetComponent<Renderer>().sharedMaterial = bgMat;
+                NoShadow(bg);
                 var fg = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 fg.name = "Fg"; fg.transform.SetParent(root.transform);
                 fg.transform.localPosition = new Vector3(0f, 0f, -0.015f);
                 Destroy(fg.GetComponent<Collider>());
+                NoShadow(fg);
                 var textGo = new GameObject("Status");
                 textGo.transform.SetParent(root.transform);
                 textGo.transform.localPosition = new Vector3(0f, 0.22f, 0f);
@@ -187,6 +198,7 @@ namespace GeneGearView
                 tm.anchor = TextAnchor.MiddleCenter;
                 tm.alignment = TextAlignment.Center;
                 tm.color = Color.white;
+                NoShadow(textGo);
                 bar = root.transform;
             }
             var fgT = bar.Find("Fg");
