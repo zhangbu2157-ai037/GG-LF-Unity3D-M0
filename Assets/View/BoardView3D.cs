@@ -15,7 +15,7 @@ namespace GeneGearView
         private readonly Dictionary<int, GameObject> enemyModels = new Dictionary<int, GameObject>();
         public int HoverRow = -1, HoverCol = -1;
         private GameObject cursor3d;
-        private readonly Dictionary<int, GameObject> hpBars = new Dictionary<int, GameObject>();
+        private readonly Dictionary<EntityId, GameObject> hpBars = new Dictionary<int, GameObject>();
         private Material cursorMat;
 
         public void Init(CanonicalSimulation simulation)
@@ -148,7 +148,7 @@ namespace GeneGearView
             foreach (var id in dead)
             {
                 GameObject barGo;
-                if (hpBars.TryGetValue(models[id].GetInstanceID(), out barGo)) Destroy(barGo);
+                if (hpBars.TryGetValue(models[id].GetEntityId(), out barGo)) Destroy(barGo);
                 Destroy(models[id]); models.Remove(id);
             }
 
@@ -181,7 +181,7 @@ namespace GeneGearView
         private void UpdateHpBar(GameObject model, EntityViewState s, bool isEnemy)
         {
             GameObject barGo;
-            Transform bar = hpBars.TryGetValue(model.GetInstanceID(), out barGo) ? barGo.transform : null;
+            Transform bar = hpBars.TryGetValue(model.GetEntityId(), out barGo) ? barGo.transform : null;
             if (bar == null)
             {
                 var root = new GameObject("HpBar");
@@ -210,7 +210,7 @@ namespace GeneGearView
                 tm.color = Color.white;
                 NoShadow(textGo);
                 bar = root.transform;
-                hpBars[model.GetInstanceID()] = root;
+                hpBars[model.GetEntityId()] = root;
             }
             bar.position = model.transform.position + Vector3.up * 1.55f;
             var fgT = bar.Find("Fg");
