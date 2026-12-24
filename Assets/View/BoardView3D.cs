@@ -239,12 +239,7 @@ namespace GeneGearView
                     else if (cell.Terrain == WebTerrain.Space) { color = new Color(0.25f, 0.18f, 0.45f); height = 0.20f; }
                     else color = (r + c) % 2 == 0 ? new Color(0.16f, 0.30f, 0.20f) : new Color(0.13f, 0.25f, 0.17f);
                     if (r == HoverRow && c == HoverCol) color = Color.Lerp(color, Color.white, 0.35f);
-                    var mat = tileRenderers[r, c].sharedMaterial;
-                    if (mat == null || mat.name != "TileMat")
-                    {
-                        mat = new Material(Shader.Find("Standard")) { name = "TileMat" };
-                        tileRenderers[r, c].sharedMaterial = mat;
-                    }
+                    var mat = tileRenderers[r, c].material; // 独立实例
                     mat.color = color;
                     var t = tiles[r, c].transform;
                     t.localScale = new Vector3(0.96f, height, 0.96f);
