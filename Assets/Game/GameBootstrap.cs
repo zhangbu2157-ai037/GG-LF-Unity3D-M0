@@ -38,6 +38,7 @@ public sealed class GameBootstrap : MonoBehaviour
 
     private void Update()
     {
+        if (sim == null || board == null) return;
         // 战场点击走屏幕像素坐标射线（UI Toolkit 的 e.position 是面板坐标，
         // 与 ScreenPointToRay 不兼容，曾导致无法部署）。避开顶栏与底部卡牌区。
         if (Input.GetMouseButtonDown(0))
@@ -49,9 +50,9 @@ public sealed class GameBootstrap : MonoBehaviour
                 if (board.PickTile(new Vector2(mp.x, mp.y), out r, out c))
                 {
                     if (selectedCard != null && sim.TryDeploy(selectedCard, r, c))
-                        status.text = "已部署 " + selectedCard + " @ " + r + "," + c;
+                        if (status != null) status.text = "已部署 " + selectedCard + " @ " + r + "," + c;
                     else
-                        status.text = "无法部署：" + sim.LastError;
+                        if (status != null) status.text = "无法部署：" + sim.LastError;
                     RefreshCards();
                 }
             }
@@ -112,9 +113,9 @@ public sealed class GameBootstrap : MonoBehaviour
             int r, c;
             if (!board.PickTile(e.position, out r, out c)) return;
             if (selectedCard != null && sim.TryDeploy(selectedCard, r, c))
-                status.text = "已部署 " + selectedCard + " @ " + r + "," + c;
+                if (status != null) status.text = "已部署 " + selectedCard + " @ " + r + "," + c;
             else
-                status.text = "无法部署：" + sim.LastError;
+                if (status != null) status.text = "无法部署：" + sim.LastError;
             RefreshCards();
         });
         root.Add(spacer);
@@ -132,7 +133,7 @@ public sealed class GameBootstrap : MonoBehaviour
         cardRail.style.flexGrow = 1;
         bottom.Add(cardRail);
 
-        var startBtn = new Button(() => { sim.StartWave(); status.text = "波次开始"; }) { text = "开始波次" };
+        var startBtn = new Button(() => { sim.StartWave(); if (status != null) status.text = "波次开始"; }) { text = "开始波次" };
         startBtn.style.width = 120; startBtn.style.minHeight = 44;
         bottom.Add(startBtn);
         var restartBtn = new Button(() => NewGame("plant")) { text = "重开" };
