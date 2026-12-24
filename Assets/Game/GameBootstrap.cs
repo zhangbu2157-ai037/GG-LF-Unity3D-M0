@@ -39,6 +39,20 @@ public sealed class GameBootstrap : MonoBehaviour
     private void Update()
     {
         if (sim == null || board == null) return;
+        if (Input.GetKeyDown(KeyCode.F1))
+        {
+            // 诊断：转储场景全部渲染对象（名称/世界坐标/缩放/材质色），定位异常白条
+            var sb = new System.Text.StringBuilder();
+            foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            {
+                var m = r.sharedMaterial;
+                sb.AppendLine(r.gameObject.name + " pos=" + r.transform.position.ToString("F2")
+                    + " scale=" + r.transform.lossyScale.ToString("F2")
+                    + " mat=" + (m != null ? m.name + " " + m.color.ToString() : "null"));
+            }
+            Debug.Log(sb.ToString());
+            if (status != null) status.text = "已转储渲染对象到 Console（F1）";
+        }
         // 战场点击走屏幕像素坐标射线（UI Toolkit 的 e.position 是面板坐标，
         // 与 ScreenPointToRay 不兼容，曾导致无法部署）。避开顶栏与底部卡牌区。
         if (Input.GetMouseButtonDown(0))
