@@ -199,6 +199,29 @@ namespace GeneGearView
             return go;
         }
 
+
+        // 自定义网格装饰（噪声岩体/曲线藤蔓），无 Collider
+        private static GameObject DecoMesh(Transform parent, Mesh mesh, string name,
+                                           Vector3 pos, Material mat, Quaternion? rot = null)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent);
+            go.transform.localPosition = pos;
+            if (rot.HasValue) go.transform.localRotation = rot.Value;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = true;
+            return go;
+        }
+        private static Mesh RockMesh(int seed, float amp)
+        {
+            var b = new MeshBuilder();
+            b.Blob(1f, amp, seed, 0, Matrix4x4.identity, 14, 18);
+            return b.Build("rock" + seed);
+        }
+
         // ---------- 环境搭建 ----------
         // rows/cols 为棋盘尺寸；平台顶面 y=0（地砖顶），水面低于平台。
         public static void Build(Transform parent, int rows, int cols)
@@ -233,41 +256,43 @@ namespace GeneGearView
             Deco(parent, PrimitiveType.Plane, "Water",
                  new Vector3(0f, -0.58f, 0f), new Vector3(5.5f, 1f, 5.5f), waterMat); // 水位贴近平台基座，可见深绿反光带
 
-            // 峡谷岩壁：左右+后方堆叠岩石块，前方低矮不遮挡
+            var rockMeshes = new[] { RockMesh(3, 0.34f), RockMesh(17, 0.42f), RockMesh(29, 0.3f), RockMesh(43, 0.48f) };
+            // 峡谷岩壁：左右+后方噪声位移岩体（非方块堆叠），前方低矮不遮挡
             for (int side = -1; side <= 1; side += 2)
                 for (int i = 0; i < 26; i++)
                 {
                     float z = -hd - 2f + i * (rows + 5f) / 25f;
                     float x = side * (hw + 1.6f + (float)rng.NextDouble() * 1.8f);
                     float h = 1.2f + (float)rng.NextDouble() * 3.6f;
-                    Deco(parent, PrimitiveType.Cube, "Cliff",
-                         new Vector3(x, h * 0.32f - 0.7f, z),
-                         new Vector3(1.6f + (float)rng.NextDouble() * 1.6f, h,
-                                     1.4f + (float)rng.NextDouble() * 1.2f),
-                         rock, Quaternion.Euler((float)rng.NextDouble() * 14f - 7f,
-                                                (float)rng.NextDouble() * 50f,
-                                                (float)rng.NextDouble() * 14f - 7f));
+                    var cliff = DecoMesh(parent, rockMeshes[i % 4], "Cliff",
+                         new Vector3(x, h * 0.32f - 0.7f, z), rock,
+                         Quaternion.Euler((float)rng.NextDouble() * 14f - 7f,
+                                          (float)rng.NextDouble() * 50f,
+                                          (float)rng.NextDouble() * 14f - 7f));
+                    cliff.transform.localScale = new Vector3(1.1f + (float)rng.NextDouble() * 1.1f, h * 0.62f,
+                                                             1.0f + (float)rng.NextDouble() * 0.9f);
                 }
             for (int i = 0; i < 30; i++)   // 后壁（远景）
             {
                 float x = -hw - 3f + i * (cols + 6f) / 29f;
                 float h = 2.2f + (float)rng.NextDouble() * 4.2f;
-                Deco(parent, PrimitiveType.Cube, "CliffBack",
+                var back = DecoMesh(parent, rockMeshes[(i + 1) % 4], "CliffBack",
                      new Vector3(x, h * 0.32f - 0.7f, hd + 2.2f + (float)rng.NextDouble() * 1.6f),
-                     new Vector3(1.8f + (float)rng.NextDouble() * 1.6f, h, 1.8f),
                      rock, Quaternion.Euler(0f, (float)rng.NextDouble() * 50f, 0f));
+                back.transform.localScale = new Vector3(1.3f + (float)rng.NextDouble() * 1.2f, h * 0.62f, 1.3f);
             }
             for (int i = 0; i < 12; i++)   // 前方散石（低）
             {
                 float x = -hw - 1f + i * (cols + 2f) / 11f;
-                Deco(parent, PrimitiveType.Sphere, "FrontRock",
-                     new Vector3(x, -0.78f, -hd - 1.5f - (float)rng.NextDouble()),
-                     new Vector3(0.7f, 0.45f, 0.7f) * (0.7f + (float)rng.NextDouble() * 0.8f),
-                     rock);
+                var fr = DecoMesh(parent, rockMeshes[i % 4], "FrontRock",
+                     new Vector3(x, -0.85f, -hd - 1.5f - (float)rng.NextDouble()), rock,
+                     Quaternion.Euler(0f, (float)rng.NextDouble() * 180f, 0f));
+                float fs = 0.45f + (float)rng.NextDouble() * 0.5f;
+                fr.transform.localScale = new Vector3(fs, fs * 0.62f, fs);
             }
 
             // 植被：平台四周水边芦苇/蕨类/草丛（交叉面片）
-            for (int i = 0; i < 240; i++)
+            for (int i = 0; i < 330; i++)
             {
                 float ang = (float)rng.NextDouble() * Mathf.PI * 2f;
                 float rx = hw + 0.6f + (float)rng.NextDouble() * 1.7f;
@@ -291,7 +316,16 @@ namespace GeneGearView
             var vineMat = new Material(Shader.Find("Standard"));
             vineMat.color = new Color(0.07f, 0.18f, 0.06f);
             vineMat.SetFloat("_Glossiness", 0.2f);
-            for (int i = 0; i < 42; i++)
+            var vineMeshes = new Mesh[3];
+            for (int v = 0; v < 3; v++)
+            {
+                var vb = new MeshBuilder();
+                vb.Tube(new[] { Vector3.zero, new Vector3(0.14f, -0.4f, 0.05f),
+                                new Vector3(-0.1f, -0.75f, -0.04f), new Vector3(0.06f, -1f, 0f) },
+                        0.035f, 0.012f, 0, Matrix4x4.identity, 7);
+                vineMeshes[v] = vb.Build("vine" + v);
+            }
+            for (int i = 0; i < 56; i++)
             {
                 bool back = rng.NextDouble() < 0.55;
                 float len = 0.8f + (float)rng.NextDouble() * 2.2f;
@@ -301,10 +335,10 @@ namespace GeneGearView
                     : new Vector3((rng.NextDouble() < 0.5 ? -1 : 1) * (hw + 1.25f),
                                   2.2f - len * 0.5f,
                                   (float)(rng.NextDouble() * 2 - 1) * hd);
-                Deco(parent, PrimitiveType.Cylinder, "Vine", pos,
-                     new Vector3(0.05f, len * 0.5f, 0.05f), vineMat,
-                     Quaternion.Euler((float)rng.NextDouble() * 10f - 5f, 0f,
-                                      (float)rng.NextDouble() * 10f - 5f));
+                var vine = DecoMesh(parent, vineMeshes[i % 3], "Vine",
+                     pos + Vector3.up * len * 0.5f, vineMat,
+                     Quaternion.Euler(0f, (float)rng.NextDouble() * 180f, 0f));
+                vine.transform.localScale = new Vector3(1f, len, 1f);
                 // 藤尖叶簇
                 Deco(parent, PrimitiveType.Quad, "VineLeaf",
                      pos + new Vector3(0f, -len * 0.5f, 0f),

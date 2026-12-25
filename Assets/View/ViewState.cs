@@ -13,6 +13,7 @@ namespace GeneGearView
         public int Id;
         public bool IsEnemy;
         public string Faction = "";
+        public string DefId = "";
         public Vector3 TargetPos;
         public Vector3 SmoothPos;
         public float FacingYaw;
@@ -45,6 +46,7 @@ namespace GeneGearView
                 if (!u.Alive) continue;
                 var s = Get(Units, u.Id, false);
                 s.Faction = u.Def != null ? u.Def.Faction : sim.FactionId;
+                s.DefId = u.Def != null ? u.Def.Id : "";
                 s.TargetPos = CellToWorld(u.Row, u.Col, sim.Rows, sim.Cols);
                 s.FacingYaw = 90f; // 面向 +X 迎敌
                 s.HpFrac = u.MaxHp > 0 ? Mathf.Clamp01((float)(u.Hp / u.MaxHp)) : 1f;
@@ -63,6 +65,7 @@ namespace GeneGearView
                 if (!e.Alive) continue;
                 var s = Get(Enemies, e.Id, true);
                 s.Faction = "enemy";
+                s.DefId = e.Def != null ? e.Def.Id : "";
                 double row = e.PosRow > 0 ? e.PosRow : e.Row;
                 s.TargetPos = CellToWorld(row, e.ColF, sim.Rows, sim.Cols);
                 s.FacingYaw = -90f; // 面向 -X 推进

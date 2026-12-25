@@ -212,7 +212,7 @@ namespace GeneGearView
                 GameObject model;
                 if (!models.TryGetValue(kv.Key, out model))
                 {
-                    model = ModelFactory3D.Build(kv.Value.Faction, isEnemy);
+                    model = ModelFactory3D.Build(kv.Value.DefId, kv.Value.Faction, isEnemy);
                     model.transform.SetParent(transform);
                     models[kv.Key] = model;
                 }
