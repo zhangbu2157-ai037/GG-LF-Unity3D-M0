@@ -20,15 +20,17 @@ namespace GeneGearView
         private readonly Dictionary<EntityId, GameObject> hpBars = new Dictionary<EntityId, GameObject>();
         private Material cursorMat;
 
-        public void Init(CanonicalSimulation simulation)
+        // frameCamera=false 时不瞬移相机（阵营选择 X->Y 过渡期间相机由过渡驱动，
+        // 否则 FrameCamera 会覆盖过渡起点造成瞬跳）
+        public void Init(CanonicalSimulation simulation, bool frameCamera = true)
         {
             sim = simulation;
-            BuildEnvironment();
+            BuildEnvironment(frameCamera);
             BuildTiles();
             BuildCursor();
         }
 
-        private void BuildEnvironment()
+        private void BuildEnvironment(bool frameCamera = true)
         {
             var cam = Camera.main;
             if (cam == null)
@@ -37,7 +39,7 @@ namespace GeneGearView
                 go.tag = "MainCamera";
                 cam = go.AddComponent<Camera>();
             }
-            FrameCamera();
+            if (frameCamera) FrameCamera();
             cam.fieldOfView = 42f;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.05f, 0.08f, 0.07f); // 阴湿峡谷深色背景

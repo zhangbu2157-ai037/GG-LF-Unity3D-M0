@@ -33,6 +33,7 @@ public sealed class GameBootstrap : MonoBehaviour
     private enum UiScreen { Select, Battle }
     private UiScreen screen = UiScreen.Select;
     private string currentFaction = "plant";
+    private bool battleStarted; // 开局背景对局不算已开始，首次点选同阵营仍新开
     private FactionWall3D factionWall;
     private bool transitioning;
     private float transitionT;
@@ -67,16 +68,23 @@ public sealed class GameBootstrap : MonoBehaviour
         ApplyBattleUiOpacity(0f);
     }
 
-    // X -> Y：选定阵营开局，相机缓动到战斗视角，A 区 UI 渐变显示
+    // X -> Y：相机缓动到战斗视角，A 区 UI 渐变显示。
+    // 点同一阵营且对局未结束 = 继续原对局（不重开）；不同阵营或已结算 = 新开。
     private void EnterBattle(string faction)
     {
+        bool resume = battleStarted && faction == currentFaction && sim != null && board != null
+                      && (sim.Phase == SimPhase.Prep || sim.Phase == SimPhase.Wave);
         currentFaction = faction;
-        NewGame(faction);
+        // 新开时不抢相机：过渡起点保留选择视角 X，由 BeginTransition 记录后缓动到 Y
+        if (!resume) NewGame(faction, frameCamera: false);
+        battleStarted = true;
         screen = UiScreen.Battle;
         Vector3 pos; Quaternion rot;
         board.BattleCameraPose(out pos, out rot);
         BeginTransition(pos, rot, 1f);
-        if (status != null) status.text = "已选择【" + GameData.Faction(faction).Name + "】，选卡后点击 3D 地砖部署";
+        if (status != null) status.text = resume
+            ? "继续【" + GameData.Faction(faction).Name + "】对局"
+            : "已选择【" + GameData.Faction(faction).Name + "】，选卡后点击 3D 地砖部署";
     }
 
     // Y -> X：返回阵营选择，相机缓动对准左侧石墙，A 区 UI 渐变隐藏（对局暂停）
@@ -137,7 +145,7 @@ public sealed class GameBootstrap : MonoBehaviour
         }
     }
 
-    private void NewGame(string faction)
+    private void NewGame(string faction, bool frameCamera = true)
     {
         currentFaction = faction;
         sim = new CanonicalSimulation(faction, 42u);
@@ -146,7 +154,7 @@ public sealed class GameBootstrap : MonoBehaviour
         if (board != null) Destroy(board.gameObject);
         var go = new GameObject("BoardView3D");
         board = go.AddComponent<BoardView3D>();
-        board.Init(sim);
+        board.Init(sim, frameCamera);
         acc = 0f;
         if (settlePanel != null) settlePanel.style.display = DisplayStyle.None;
         RefreshCards();
@@ -192,7 +200,8 @@ public sealed class GameBootstrap : MonoBehaviour
         if (screen == UiScreen.Battle && !transitioning && Input.GetMouseButtonDown(0))
         {
             Vector3 mp = Input.mousePosition;
-            if (mp.x > Screen.width * 0.2f && mp.y > Screen.height * 0.08f) // 避开左侧 A 区与顶栏
+            // mousePosition 原点在左下：顶栏在 mp.y 高端，守卫挡顶部 HUD 而非底部
+            if (mp.x > Screen.width * 0.2f && mp.y < Screen.height * 0.92f) // 避开左侧 A 区与顶栏
             {
                 int r, c;
                 if (board.PickTile(new Vector2(mp.x, mp.y), out r, out c))
@@ -208,7 +217,10 @@ public sealed class GameBootstrap : MonoBehaviour
         if (board != null && screen == UiScreen.Battle && !transitioning)
         {
             int hr, hc;
-            if (board.PickTile(new Vector2(Input.mousePosition.x, Input.mousePosition.y), out hr, out hc))
+            Vector3 hmp = Input.mousePosition;
+            // 悬停与点击同一守卫：A 区/顶栏上不亮战场光标
+            if (hmp.x > Screen.width * 0.2f && hmp.y < Screen.height * 0.92f
+                && board.PickTile(new Vector2(hmp.x, hmp.y), out hr, out hc))
             { board.HoverRow = hr; board.HoverCol = hc; }
             else { board.HoverRow = -1; board.HoverCol = -1; } // 移出棋盘清除悬停高亮/光标
         }

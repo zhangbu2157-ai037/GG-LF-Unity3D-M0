@@ -72,7 +72,9 @@ public sealed class FactionWall3D : MonoBehaviour
             string id = FactionOrder[i];
             var def = GameData.Faction(id);
             bool unlocked = isUnlocked != null && isUnlocked(id);
-            float z = (i - (FactionOrder.Length - 1) * 0.5f) * LogoSpacing;
+            // 选择相机在墙 +X 侧朝 -X 看，屏幕右方是 -Z，故 z 取负：
+            // 画面左->右为共生/方舟/观测/混沌（与 FactionOrder 一致）
+            float z = -(i - (FactionOrder.Length - 1) * 0.5f) * LogoSpacing;
             var center = new Vector3(FaceX + 0.02f, LogoY, z);
 
             var mat = new Material(Shader.Find("Unlit/Transparent"));
