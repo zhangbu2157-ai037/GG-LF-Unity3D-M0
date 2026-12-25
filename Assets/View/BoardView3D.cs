@@ -46,19 +46,19 @@ namespace GeneGearView
             // 阴湿峡谷氛围：雾 + 顶部透光
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.13f, 0.19f, 0.16f);
-            RenderSettings.fogDensity = 0.035f;
+            RenderSettings.fogColor = new Color(0.18f, 0.26f, 0.21f);
+            RenderSettings.fogDensity = 0.028f;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.16f, 0.22f, 0.18f);
-            RenderSettings.ambientEquatorColor = new Color(0.09f, 0.13f, 0.10f);
-            RenderSettings.ambientGroundColor = new Color(0.03f, 0.05f, 0.03f);
-            RenderSettings.ambientIntensity = 0.7f;
+            RenderSettings.ambientSkyColor = new Color(0.24f, 0.32f, 0.26f);
+            RenderSettings.ambientEquatorColor = new Color(0.14f, 0.19f, 0.15f);
+            RenderSettings.ambientGroundColor = new Color(0.05f, 0.08f, 0.05f);
+            RenderSettings.ambientIntensity = 1.0f;
 
             var lightGo = new GameObject("Sun");
             lightGo.transform.SetParent(transform); // 挂棋盘根，重开随 board 销毁，不累积方向光
             var light = lightGo.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.intensity = 0.62f;
+            light.intensity = 0.88f;
             light.color = new Color(0.82f, 0.92f, 0.84f); // 峡谷顶部透下的冷绿光
             light.shadows = LightShadows.Soft;
             lightGo.transform.rotation = Quaternion.Euler(62f, -28f, 0f); // 近垂直入峡谷

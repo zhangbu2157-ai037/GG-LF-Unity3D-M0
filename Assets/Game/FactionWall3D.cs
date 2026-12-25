@@ -32,7 +32,7 @@ public sealed class FactionWall3D : MonoBehaviour
     }
 
     private readonly List<Logo> logos = new List<Logo>();
-    private static readonly Color GrayColor = new Color(0.34f, 0.36f, 0.35f);
+    private static readonly Color GrayColor = new Color(0.48f, 0.50f, 0.49f);
 
     public string HoveredFaction { get; private set; }
     public bool HoveredUnlocked { get; private set; }
@@ -58,12 +58,24 @@ public sealed class FactionWall3D : MonoBehaviour
              new Vector3(0.6f, 5.4f, 11.4f), rock);
         var inset = new Material(Shader.Find("Standard"));
         inset.mainTexture = SceneDetail3D.StoneTexture();
-        inset.color = new Color(0.42f, 0.46f, 0.44f);
+        inset.color = new Color(0.58f, 0.62f, 0.60f);
         inset.SetFloat("_Glossiness", 0.5f);
         Slab("FactionWallInset", new Vector3(FaceX - 0.03f, LogoY, 0f),
              new Vector3(0.06f, 3.1f, 10.2f), inset);
         Slab("FactionWallLintel", new Vector3(WallX + 0.1f, 4.85f, 0f),
              new Vector3(0.95f, 0.5f, 11.9f), rock);
+        // 石墙前暖色聚光：照亮 LOGO 区，与峡谷冷绿形成对比
+        var spotGo = new GameObject("FactionWallSpot");
+        spotGo.transform.SetParent(transform);
+        spotGo.transform.position = new Vector3(FaceX + 6.5f, 5.2f, 0f);
+        spotGo.transform.LookAt(new Vector3(FaceX, LogoY, 0f));
+        var spot = spotGo.AddComponent<Light>();
+        spot.type = LightType.Spot;
+        spot.color = new Color(1f, 0.86f, 0.66f);
+        spot.intensity = 2.2f;
+        spot.range = 18f;
+        spot.spotAngle = 62f;
+        spot.shadows = LightShadows.None;
         Slab("FactionWallBase", new Vector3(WallX + 0.15f, -0.85f, 0f),
              new Vector3(1.1f, 0.6f, 11.9f), rock);
 
@@ -72,13 +84,16 @@ public sealed class FactionWall3D : MonoBehaviour
             string id = FactionOrder[i];
             var def = GameData.Faction(id);
             bool unlocked = isUnlocked != null && isUnlocked(id);
-            // 选择相机在墙 +X 侧朝 -X 看，屏幕右方是 -Z，故 z 取负：
+            // 选择相机在墙 +X 侧朝 -X 看，屏幕右方是 +Z（2026-12-25 实机截图实证：
+            // z 取负时共生出现在最右且文字镜像），故 z 随 i 递增：
             // 画面左->右为共生/方舟/观测/混沌（与 FactionOrder 一致）
-            float z = -(i - (FactionOrder.Length - 1) * 0.5f) * LogoSpacing;
+            float z = (i - (FactionOrder.Length - 1) * 0.5f) * LogoSpacing;
             var center = new Vector3(FaceX + 0.02f, LogoY, z);
 
             var mat = new Material(Shader.Find("Unlit/Transparent"));
             mat.mainTexture = GlyphTexture(def != null ? def.Symbol : id, !unlocked);
+            mat.mainTextureScale = new Vector2(-1f, 1f); // Quad 转朝 +X 后纹理镜像，翻回
+            mat.mainTextureOffset = new Vector2(1f, 0f);
             mat.color = GrayColor;
             mat.renderQueue = 3200;
             var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -96,7 +111,7 @@ public sealed class FactionWall3D : MonoBehaviour
             var nameGo = new GameObject("FactionName_" + id);
             nameGo.transform.SetParent(transform);
             nameGo.transform.position = new Vector3(FaceX + 0.04f, LogoY - 1.12f, z);
-            nameGo.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
+            nameGo.transform.rotation = Quaternion.Euler(0f, -90f, 0f); // 本地 +X 朝屏幕右方 +Z，防镜像
             var tm = nameGo.AddComponent<TextMesh>();
             tm.text = (def != null ? def.Name : id) + (unlocked ? "" : "\n未解锁");
             tm.fontSize = 48;
