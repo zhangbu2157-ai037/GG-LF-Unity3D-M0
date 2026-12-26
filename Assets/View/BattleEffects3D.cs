@@ -31,6 +31,8 @@ namespace GeneGearView
         static readonly Color Lime = new Color(.57f,1,.19f);
         static readonly Color Ice = new Color(.19f,.88f,1);
         static readonly Color Laser = new Color(.91f,.34f,1);
+        static readonly Color Acid = new Color(.84f,1,.06f);
+        static readonly Color Mint = new Color(.16f,1,.64f);
         Vector3 right, up, forward;
         float clock;
         public int SelectedId = -1;
@@ -88,15 +90,20 @@ namespace GeneGearView
         Vector3 Mote(CanonicalMote m) => Cell(m.Row,m.ColF) +
             Vector3.up * (1.38f + .1f * Mathf.Sin((float)m.Phase + clock * 2.6f));
 
-        public int PickMote(Camera camera, Vector2 point)
+        public int PickMote(Camera camera, Vector2 from, Vector2 to, bool touch)
         {
             if (!camera) return -1;
-            float closest = Mathf.Pow(Mathf.Max(18, Screen.height * .033f),2);
+            float radius = Mathf.Max(18, Screen.height * .033f) * (touch ? 1.35f : 1f);
+            float closest = radius * radius;
+            Vector2 delta = to - from;
+            float lengthSq = delta.sqrMagnitude;
             int id = -1;
             foreach (var m in sim.Motes)
             {
                 var screen = camera.WorldToScreenPoint(Mote(m));
-                float distance = ((Vector2)screen - point).sqrMagnitude;
+                Vector2 offset = (Vector2)screen - from;
+                float t = lengthSq > 0 ? Mathf.Clamp01(Vector2.Dot(offset,delta)/lengthSq) : 0;
+                float distance = (offset - t*delta).sqrMagnitude;
                 if (screen.z > 0 && distance < closest) { id = m.Id; closest = distance; }
             }
             return id;
@@ -141,10 +148,76 @@ namespace GeneGearView
             }
         }
 
+        static float Lifetime(BattleCueType type) =>
+            type == BattleCueType.Heal || type == BattleCueType.Shield ? .52f :
+            type == BattleCueType.Acid ? .32f : .22f;
+
+        void DrawLink(Burst b, float t)
+        {
+            float fade = 1-t;
+            var from = b.origin;
+            var to = b.end;
+            switch (b.cue.Type)
+            {
+                case BattleCueType.Arc:
+                case BattleCueType.Acid:
+                    // Hits are instantaneous. Show the full path immediately, then fade the trail.
+                    bool arc = b.cue.Type == BattleCueType.Arc;
+                    Color tint = arc ? Ice : Acid;
+                    tint.a = fade;
+                    var last = from;
+                    for (int i=1; i<=8; i++)
+                    {
+                        float u = i*.125f;
+                        var p = Vector3.Lerp(from,to,u);
+                        if (i < 8)
+                            p += arc ? up*(.085f*Mathf.Sin(i*17+b.cue.Target+Mathf.Floor(t*5))) +
+                                right*(.046f*Mathf.Cos(i*11+b.cue.Source)) : Vector3.up*(1.48f*u*(1-u));
+                        Line(last,p,(arc ? .064f : .087f)*fade,tint);
+                        if (arc) Line(last,p,.021f*fade,Color.white);
+                        else if (i%2 == 0) Star(p-Vector3.up*t*.14f,.065f*fade,tint);
+                        last = p;
+                    }
+                    Star(to,.17f*fade,tint);
+                    break;
+                case BattleCueType.Pierce:
+                    Line(from,to,.044f*fade,Gold);
+                    Line(from,to,.019f*fade,Color.white);
+                    Ring(to,.075f+.17f*t,.036f*fade,Gold,true);
+                    Star(to,.16f*fade,Gold);
+                    break;
+                case BattleCueType.Heal:
+                    var center = to+Vector3.up*(.30f+.58f*t);
+                    var green = Mint;
+                    green.a = Mathf.Clamp01(fade*2);
+                    Line(center-right*.15f,center+right*.15f,.09f,green);
+                    Line(center-up*.15f,center+up*.15f,.09f,green);
+                    Ring(center,.22f,.024f*fade,green,true);
+                    break;
+                case BattleCueType.Shield:
+                    Line(from,to,.036f*fade,new Color(.36f,.8f,1,.55f*fade));
+                    var edge = to + up*(.35f+.12f*t);
+                    for (int i=1; i<=6; i++)
+                    {
+                        float angle = i*Mathf.PI/3;
+                        var p = to+(up*Mathf.Cos(angle)+right*Mathf.Sin(angle))*(.35f+.12f*t);
+                        Line(edge,p,.048f*fade,Ice);
+                        edge = p;
+                    }
+                    break;
+            }
+        }
+
         void DrawBurst(Burst b)
         {
-            float t = b.age / .22f;
             var cue = b.cue;
+            float t = b.age / Lifetime(cue.Type);
+            if (cue.Type == BattleCueType.Arc || cue.Type == BattleCueType.Pierce ||
+                cue.Type == BattleCueType.Shield || cue.Type == BattleCueType.Heal || cue.Type == BattleCueType.Acid)
+            {
+                DrawLink(b,t);
+                return;
+            }
             bool organic = GameData.Card(cue.Card)?.Faction == "plant";
             Color c = organic ? Lime : Gold;
             var at = b.origin;
@@ -200,20 +273,32 @@ namespace GeneGearView
             {
                 var b = bursts[i];
                 b.age += dt;
-                if (b.age >= .22f) bursts.RemoveAt(i);
+                if (b.age >= Lifetime(b.cue.Type)) bursts.RemoveAt(i);
                 else bursts[i] = b;
             }
             foreach (var cue in pending)
             {
                 var pos = new Vector3((float)cue.X,.55f,(float)cue.Z);
-                var origin = units.TryGetValue(cue.Source, out var rig) ? rig.Emitter(cue.Card) : pos;
+                var origin = new Vector3((float)cue.FromX,.55f,(float)cue.FromZ);
+                if ((cue.EnemySource ? enemies : units).TryGetValue(cue.Source,out var rig))
+                    origin = cue.EnemySource && cue.Type == BattleCueType.Arc
+                        ? rig.HitPoint : rig.Emitter(cue.Card,cue.Projectile);
                 if (cue.Type == BattleCueType.Launch)
                     origins[cue.Projectile] = positions[cue.Projectile] = origin;
-                if (cue.Type == BattleCueType.Beam && enemies.TryGetValue(cue.Target, out var target))
-                    pos = target.transform.position + Vector3.up * target.LabelHeight * .45f;
+                bool ally = cue.Type == BattleCueType.Shield || cue.Type == BattleCueType.Heal ||
+                    cue.Type == BattleCueType.Acid;
+                if (cue.Type != BattleCueType.Launch && cue.Type != BattleCueType.Pulse &&
+                    (ally ? units : enemies).TryGetValue(cue.Target,out var target)) pos = target.HitPoint;
                 bursts.Add(new Burst { cue = cue, origin = origin, end = pos });
             }
             pending.Clear();
+            foreach (var pool in sim.AcidCells)
+            {
+                float fade = Mathf.Clamp01((float)(pool.ExpiresAt-sim.Time)*2f);
+                var p = Cell(pool.Row,pool.Col)+Vector3.up*.064f;
+                Ring(p,.39f,.045f,new Color(.81f,1,.09f,.84f*fade),false);
+                Ring(p,.24f+.055f*Mathf.Sin(clock*6),.09f,new Color(.52f,.83f,.03f,.46f*fade),false);
+            }
             foreach (var b in bursts) DrawBurst(b);
             if (SelectedId >= 0 && (SelectedEnemy ? enemies : units).TryGetValue(SelectedId,out var selected))
             {

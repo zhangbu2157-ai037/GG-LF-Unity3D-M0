@@ -1,0 +1,22 @@
+@echo off
+chcp 65001 >nul
+cd /d "%~dp0"
+echo 正在重新编译 GG-LF-Unity3D-M0（含 UI 主题修复 f95aef5）并生成新启动器...
+echo 构建方式：Tools\Launcher\Build.ps1（独立副本 + Unity batchmode + 启动器编译）
+echo.
+where pwsh >nul 2>nul
+if %errorlevel%==0 (
+  pwsh -NoProfile -ExecutionPolicy Bypass -File "%~dp0Tools\Launcher\Build.ps1"
+) else (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Tools\Launcher\Build.ps1"
+)
+if %errorlevel% neq 0 (
+  echo.
+  echo [失败] 构建未完成，请看上方错误；Unity 日志在 Builds\LaunchBuild-*\Build.log
+  pause
+  exit /b %errorlevel%
+)
+echo.
+echo [完成] 新启动器：%~dp0Builds\Windows\草坪碎片启动器.exe
+echo 游戏本体：%~dp0Builds\Windows\Game\LawnFragments.exe（与启动器同目录保留 Game 文件夹）
+pause

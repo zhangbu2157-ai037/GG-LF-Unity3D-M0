@@ -121,15 +121,17 @@ public sealed partial class GameBootstrap
         pauseCaption = TextBlock(panel,"",16,Muted,8);
         pauseCaption.style.unityTextAlign = TextAnchor.MiddleCenter;
         MenuAction(panel,"继续游戏    ESC",() => SetPaused(false),true).style.marginTop = 22;
+        pauseReview = MenuAction(panel,"逐波复盘",OpenReview);
+        MenuAction(panel,"立即保存",() => {
+            if (paused && SaveRun()) pauseCaption.text = $"已保存至档案 {profileId:00}  ·  第 {sim.ActiveWaveId} 波";
+        });
         MenuAction(panel,"重新开始",() => {
-            if (!paused) return;
+            if (!paused || !NewGame(currentFaction,endless:currentEndless)) return;
             SetPaused(false);
-            NewGame(currentFaction,endless:currentEndless);
             status.text = "新对局已开始";
         });
         MenuAction(panel,"保存并返回主菜单",() => {
             if (!paused) return;
-            SetPaused(false);
             EnterSelect();
         });
         TextBlock(panel,"重新开始会清除本局进度",14,Muted,16).style.unityTextAlign = TextAnchor.MiddleCenter;
@@ -138,12 +140,16 @@ public sealed partial class GameBootstrap
     void SetPaused(bool value)
     {
         paused = value;
+        if (value) UpdateSpellPreview();
         blockPointerFrame = Time.frameCount;
         pauseLayer.style.display = value ? DisplayStyle.Flex : DisplayStyle.None;
+        CloseReview();
         if (!value) return;
-        SaveRun();
-        pauseCaption.text = GameData.Faction(currentFaction).Name+"   ·   第 "+sim.ActiveWaveId+" 波  ·  "+
+        pauseReview.SetEnabled(sim.Reports.Count > 0);
+        pauseReview.text = sim.Reports.Count > 0 ? "逐波复盘" : "首波结束后可复盘";
+        pauseCaption.text = $"档案 {profileId:00}  ·  "+GameData.Faction(currentFaction).Name+"   ·   第 "+sim.ActiveWaveId+" 波  ·  "+
             (board.IsExpanding ? "地图扩张" : sim.Phase == SimPhase.Prep ? "备战" : "战斗");
+        SaveRun();
     }
 
     bool OnBattleField(Vector2 point)

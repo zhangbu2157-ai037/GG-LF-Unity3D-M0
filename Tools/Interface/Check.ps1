@@ -1,0 +1,45 @@
+[CmdletBinding()]
+param([string]$Unity, [switch]$Preview)
+$ErrorActionPreference = 'Stop'
+$project = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
+$stage = Join-Path $project ('Builds/RailQA-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+$launcher = "$project/Builds/Windows/草坪碎片启动器.exe"
+if (!(Test-Path -LiteralPath $launcher)) { throw 'Build the Windows launcher first.' }
+if (!$Unity) {
+    $version = ((Get-Content "$project/ProjectSettings/ProjectVersion.txt" -First 1) -split ' ')[1]
+    $Unity = Join-Path $env:ProgramFiles "Unity/Hub/Editor/$version/Editor/Unity.exe"
+}
+Write-Output $stage
+[void](New-Item -ItemType Directory -Path $stage)
+foreach ($item in 'Assets','Packages','ProjectSettings'){
+    Copy-Item -LiteralPath "$project/$item" -Destination $stage -Recurse
+}
+[void][IO.Directory]::CreateDirectory("$stage/Assets/Editor")
+$build = Get-Content -Raw "$project/Tools/Launcher/WindowsBuild.cs" -Encoding UTF8
+$name = Split-Path $stage -Leaf
+$build.Replace('"草坪碎片"', ('"'+$name+'"')) | Set-Content -Encoding UTF8 "$stage/Assets/Editor/WindowsBuild.cs"
+Copy-Item -LiteralPath "$PSScriptRoot/RailCheck.cs" -Destination "$stage/Assets/Game"
+$arguments = '-batchmode -quit -projectPath "{0}" -executeMethod WindowsBuild.Build -logFile "{0}/Build.log"' -f $stage
+$job = Start-Process -WindowStyle Hidden -PassThru -FilePath $Unity -ArgumentList $arguments
+$job.WaitForExit()
+if ($job.ExitCode) { throw "Build failed. Check $stage/Build.log" }
+$game = "$stage/Output/Game"
+if ($Preview) {
+    [void](New-Item -ItemType File -Path "$game/Preview.flag")
+}
+Copy-Item -LiteralPath $launcher -Destination "$stage/Output/ReviewLauncher.exe"
+$job = Start-Process -WindowStyle Hidden -PassThru -FilePath "$stage/Output/ReviewLauncher.exe" -WorkingDirectory $stage -ArgumentList '--check'
+if (!$job.WaitForExit(120000) -or $job.ExitCode) { throw "UI check failed. Check $stage/Verify.log" }
+$check = Select-String -Path "$stage/Verify.log" -Pattern '^CHECK rail=True'
+if (!$check) { throw "Missing UI result in $stage/Verify.log" }
+if (Select-String -Path "$stage/Verify.log" -Pattern 'Exception|ReadPixels was|RAIL ok=False') { throw 'Invalid frame or input' }
+foreach ($size in '1024x768','1440x600','1280x720') {
+    if (!(Select-String -Path "$stage/Verify.log" -Pattern "^CORNER $size .*clear=True")) { throw "Missing resize check for $size" }
+}
+$check.Line
+if ($Preview) {
+    $ffmpeg = Get-Command ffmpeg -ErrorAction Stop
+    & $ffmpeg.Source -loglevel error -f rawvideo -pixel_format rgb24 -video_size 1280x720 -framerate 20 -i "$game/Battle.rgb" -vf vflip -c:v libx264 -pix_fmt yuv420p -crf 17 -movflags +faststart "$stage/Preview.mp4"
+    if ($LASTEXITCODE) { throw 'Video conversion failed' }
+    Write-Output "$stage/Preview.mp4"
+}

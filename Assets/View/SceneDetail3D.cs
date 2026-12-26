@@ -8,7 +8,7 @@ namespace GeneGearView
 {
     public static class SceneDetail3D
     {
-        private static Texture2D stoneTex, rockTex, grassTex, fernTex, mistTex;
+        private static Texture2D stoneTex, rockTex, grassTex, fernTex, mistTex, rippleTex;
         private static Material waterMat;
         private static readonly List<Transform> mists = new List<Transform>();
         private static readonly System.Random rng = new System.Random(20261224);
@@ -50,12 +50,14 @@ namespace GeneGearView
                     float large = Fbm(u * 4f, v * 4f, 11);
                     // 石面：灰青色，潮湿处更深
                     float wet = Mathf.Clamp01((large - 0.42f) * 2.2f);
-                    Color c = Color.Lerp(new Color(0.30f, 0.33f, 0.30f),
-                                         new Color(0.13f, 0.16f, 0.14f), wet);
+                    Color c = Color.Lerp(new Color(0.48f, 0.495f, 0.46f),
+                                         new Color(0.29f, 0.34f, 0.33f), wet);
                     c *= 0.65f + grain * 0.5f;
                     // 裂纹：噪声等值线
                     float crack = Mathf.Abs(Fbm(u * 6f, v * 6f, 29) - 0.5f);
-                    if (crack < 0.012f) c *= 0.45f;
+                    float fissure = Mathf.Clamp01(1f-crack*70f)*Mathf.Clamp01((grain-.26f)*4);
+                    float grit = Hash(x,y,94)-.5f;
+                    c *= 1f-.47f*fissure+.16f*grit;
                     // 苔藓：边缘与低洼处更密
                     float edge = Mathf.Min(Mathf.Min(u, 1f - u), Mathf.Min(v, 1f - v));
                     float moss = Fbm(u * 9f, v * 9f, 47) + (0.16f - edge) * 1.6f;
@@ -64,6 +66,7 @@ namespace GeneGearView
                                        Mathf.Clamp01((moss - 0.72f) * 3.5f));
                     // 边缘暗角（倒角/缝隙感）
                     if (edge < 0.035f) c *= 0.55f + edge / 0.035f * 0.45f;
+                    c.a = Mathf.Clamp01(.37f+.44f*grain-.15f*wet-.23f*fissure+.038f*grit);
                     px[y * n + x] = c;
                 }
             stoneTex.SetPixels(px); stoneTex.Apply();
@@ -81,18 +84,33 @@ namespace GeneGearView
                 for (int x = 0; x < n; x++)
                 {
                     float u = x / (float)n, v = y / (float)n;
-                    float strata = Noise(u * 3f, v * 26f, 7);           // 岩层
+                    float bend = Fbm(u*4f,v*3f,19);
+                    float strata = Noise(u * 7f, v * 39f + bend*6f, 7);
                     float grain = Fbm(u * 16f, v * 16f, 13);
-                    Color c = Color.Lerp(new Color(0.10f, 0.12f, 0.10f),
-                                         new Color(0.24f, 0.26f, 0.21f), strata);
-                    c *= 0.6f + grain * 0.55f;
+                    Color c = Color.Lerp(new Color(0.14f, 0.17f, 0.18f),
+                                         new Color(0.38f, 0.4f, 0.37f), strata);
+                    float grit = Hash(x,y,41)-.5f;
+                    c *= .59f + grain * .69f + grit*.18f;
                     float moss = Fbm(u * 8f, v * 8f, 53);
                     if (moss > 0.60f && v > 0.22f)                        // 苔藓重覆盖
                         c = Color.Lerp(c, new Color(0.07f, 0.20f, 0.06f),
                                        Mathf.Clamp01((moss - 0.60f) * 3f));
+                    c.a = Mathf.Clamp01(.18f+.28f*strata+.45f*grain+.07f*grit);
                     px[y * n + x] = c;
                 }
-            rockTex.SetPixels(px); rockTex.Apply();
+            // Fade opposite edges into one another in both height and albedo before building mipmaps.
+            for (int axis=0;axis<2;axis++)
+                for (int i=0;i<n;i++)
+                    for (int k=0;k<24;k++)
+                    {
+                        int a = axis==0 ? i*n+k : k*n+i;
+                        int b = axis==0 ? i*n+n-1-k : (n-1-k)*n+i;
+                        Color mid = (px[a]+px[b])*.5f;
+                        float weight = Mathf.SmoothStep(1,0,k/24f);
+                        px[a] = Color.Lerp(px[a],mid,weight);
+                        px[b] = Color.Lerp(px[b],mid,weight);
+                    }
+            rockTex.SetPixels(px); rockTex.Apply(true,true);
             return rockTex;
         }
 
@@ -108,8 +126,8 @@ namespace GeneGearView
                 float bx = 0.5f + (float)(rng.NextDouble() - 0.5) * (fern ? 0.25f : 0.85f);
                 float lean = (float)(rng.NextDouble() - 0.5) * (fern ? 1.5f : 0.7f);
                 float h = fern ? 0.95f : 0.55f + (float)rng.NextDouble() * 0.45f;
-                Color col = Color.Lerp(new Color(0.04f, 0.14f, 0.04f),
-                                       new Color(0.16f, 0.33f, 0.10f), (float)rng.NextDouble());
+                Color col = Color.Lerp(new Color(0.09f, 0.20f, 0.135f),
+                                       new Color(0.34f, 0.49f, 0.225f), (float)rng.NextDouble());
                 int steps = 160;
                 for (int s = 0; s < steps; s++)
                 {
@@ -125,7 +143,8 @@ namespace GeneGearView
                     {
                         int xx = xi + dx;
                         if (xx < 0 || xx >= n || yi < 0 || yi >= n) continue;
-                        px[yi * n + xx] = new Color(col.r, col.g, col.b, 1f);
+                        float light = .42f + t*.73f + (dx == 0 ? .16f : 0);
+                        px[yi * n + xx] = new Color(col.r*light, col.g*light, col.b*light, 1f);
                     }
                 }
             }
@@ -152,20 +171,42 @@ namespace GeneGearView
         }
 
         // ---------- 材质 ----------
-        public static Material StoneMaterial()
+        public static Material StoneMaterial(bool rock = false)
         {
-            var m = new Material(Shader.Find("Standard"));
-            m.mainTexture = StoneTexture();
-            m.SetFloat("_Glossiness", 0.65f);   // 潮湿反光
-            m.SetFloat("_Metallic", 0.05f);
-            return m;
+            var mat = new Material(Resources.Load<Shader>("WetStone"));
+            mat.mainTexture = rock ? RockTexture() : StoneTexture();
+            mat.SetFloat("_Glossiness",rock ? .28f : .41f);
+            mat.SetFloat("_Relief",rock ? 3.5f : 2.7f);
+            return mat;
         }
-        private static Material RockMaterial()
+
+        // Periodic value noise. Store both slopes and height to keep the water pass at two samples.
+        static Texture2D Ripples()
         {
-            var m = new Material(Shader.Find("Standard"));
-            m.mainTexture = RockTexture();
-            m.SetFloat("_Glossiness", 0.38f); // 湿岩面
-            return m;
+            if (rippleTex) return rippleTex;
+            const int n = 128;
+            var height = new float[n*n];
+            for (int y=0;y<n;y++)
+                for (int x=0;x<n;x++)
+                {
+                    float u = x/(float)n, v = y/(float)n;
+                    float Field(float a,float b) => Fbm(a*11f,b*11f,113);
+                    height[y*n+x] = Mathf.Lerp(
+                        Mathf.Lerp(Field(u,v),Field(u-1,v),u),
+                        Mathf.Lerp(Field(u,v-1),Field(u-1,v-1),u),v);
+                }
+            var px = new Color[n*n];
+            for (int y=0;y<n;y++)
+                for (int x=0;x<n;x++)
+                {
+                    float dx = height[y*n+(x+1)%n]-height[y*n+(x+n-1)%n];
+                    float dy = height[((y+1)%n)*n+x]-height[((y+n-1)%n)*n+x];
+                    px[y*n+x] = new Color(.5f-dx*1.45f,.5f-dy*1.45f,height[y*n+x],1);
+                }
+            rippleTex = new Texture2D(n,n,TextureFormat.RGBA32,true,true);
+            rippleTex.SetPixels(px);
+            rippleTex.Apply(true,true);
+            return rippleTex;
         }
         private static Material PlantMaterial(bool fern)
         {
@@ -216,7 +257,9 @@ namespace GeneGearView
         {
             var b = new MeshBuilder();
             b.Blob(1f, amp, seed, 0, Matrix4x4.identity, 14, 18);
-            return b.Build("rock" + seed);
+            var mesh = b.Build("rock" + seed);
+            mesh.RecalculateTangents();
+            return mesh;
         }
 
         // ---------- 环境搭建 ----------
@@ -225,7 +268,7 @@ namespace GeneGearView
         {
             mists.Clear();
             float hw = cols * 0.5f, hd = rows * 0.5f;
-            var rock = RockMaterial();
+            var rock = StoneMaterial(true);
             var grass = PlantMaterial(false);
             var fern = PlantMaterial(true);
 
@@ -237,19 +280,9 @@ namespace GeneGearView
                  new Vector3(0f, -0.78f, 0f),
                  new Vector3(cols + 1.6f, 0.35f, rows + 1.6f), rock);
 
-            // 水面：半透明深绿 + 潮湿高光，纹理滚动模拟涟漪
-            waterMat = new Material(Shader.Find("Standard"));
-            waterMat.mainTexture = RockTexture();
-            waterMat.color = new Color(0.13f, 0.39f, 0.38f, 0.90f);
-            waterMat.SetFloat("_Mode", 3f);      // Transparent
-            waterMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            waterMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            waterMat.SetInt("_ZWrite", 0);
-            waterMat.EnableKeyword("_ALPHABLEND_ON");
-            waterMat.renderQueue = 3000;
-            waterMat.SetFloat("_Glossiness", 0.96f);
-            waterMat.SetFloat("_Metallic", 0.18f);
-            waterMat.mainTextureScale = new Vector2(6f, 6f);
+            if (!waterMat) waterMat = new Material(Resources.Load<Shader>("CanyonWater"));
+            waterMat.mainTexture = Ripples();
+            waterMat.SetFloat("_Gain",.70f + DisplayBrightness.Read()*.006f);
             Deco(parent, PrimitiveType.Plane, "Water",
                  new Vector3(0f, -0.58f, 0f), new Vector3(5.5f, 1f, 5.5f), waterMat); // 水位贴近平台基座，可见深绿反光带
 
@@ -344,19 +377,19 @@ namespace GeneGearView
                      Quaternion.Euler(0f, (float)rng.NextDouble() * 180f, 0f));
             }
             // 平台边缘苔藓斑（扁球，贴边不进格中心）
-            var mossMat = new Material(Shader.Find("Standard"));
-            mossMat.mainTexture = RockTexture();
-            mossMat.color = new Color(0.35f, 0.75f, 0.30f); // 乘深色岩纹后为深绿不规则斑
+            var mossMat = StoneMaterial(true);
+            mossMat.color = new Color(.48f,.76f,.34f);
             mossMat.SetFloat("_Glossiness", 0.3f);
             for (int i = 0; i < 46; i++)
             {
                 float ang = (float)rng.NextDouble() * Mathf.PI * 2f;
-                var pos = new Vector3(Mathf.Cos(ang) * (hw + 0.32f), -0.18f,
-                                      Mathf.Sin(ang) * (hd + 0.32f));
-                Deco(parent, PrimitiveType.Sphere, "MossPatch", pos,
-                     new Vector3(0.45f + (float)rng.NextDouble() * 0.75f, 0.08f,
-                                 0.32f + (float)rng.NextDouble() * 0.55f),
-                     mossMat, Quaternion.Euler(0f, (float)rng.NextDouble() * 180f, 0f));
+                var edge = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang));
+                edge /= Mathf.Max(Mathf.Abs(edge.x),Mathf.Abs(edge.y));
+                var pos = new Vector3(edge.x*(hw+.2f),-.15f,edge.y*(hd+.2f));
+                var moss = DecoMesh(parent,rockMeshes[i%4],"MossPatch",pos,mossMat,
+                    Quaternion.Euler(0f,(float)rng.NextDouble()*180f,0f));
+                moss.transform.localScale = new Vector3(.16f+(float)rng.NextDouble()*.24f,
+                    .035f,.09f+(float)rng.NextDouble()*.15f);
             }
 
             // 薄雾：后方水面与峡谷深处水平雾片，缓慢漂移
@@ -380,7 +413,7 @@ namespace GeneGearView
         public static void Animate(float time)
         {
             if (waterMat != null)
-                waterMat.mainTextureOffset = new Vector2(time * 0.008f, time * 0.005f);
+                waterMat.SetFloat("_Flow",time);
             for (int i = 0; i < mists.Count; i++)
             {
                 var t = mists[i];

@@ -16,6 +16,7 @@ namespace GeneGearView
         static readonly Color32 Base = new Color32(20,23,26,255);
         static readonly Color32 Red = new Color32(224,89,79,255);
         static readonly Color32 Green = new Color32(94,209,122,255);
+        static readonly Color32 Shield = new Color32(78,209,255,255);
         static readonly Color32 Yellow = new Color32(245,196,66,255);
 
         public HealthBars3D(Transform root)
@@ -42,11 +43,16 @@ namespace GeneGearView
             front = Rotation * Vector3.back * .015f;
         }
 
-        public void Add(Vector3 center, float fraction, bool enemy)
+        public void Add(Vector3 center, float fraction, bool enemy, float shield)
         {
             float f = Mathf.Clamp01(fraction);
             Bar(center,.42f,.05f,Base);
             Bar(center+front+right*((f-1)*.4f),f*.4f,.035f,enemy || f <= .25f ? Red : f > .5f ? Green : Yellow);
+            if (shield <= 0) return;
+            // Share the top border with HP in camera space, including during expansion.
+            Vector3 top = center + up*.085f;
+            Bar(top,.42f,.035f,Base);
+            Bar(top+front+right*((shield-1)*.4f),shield*.4f,.023f,Shield);
         }
 
         void Bar(Vector3 center, float w, float h, Color32 color)

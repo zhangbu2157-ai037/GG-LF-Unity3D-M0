@@ -21,11 +21,22 @@ namespace GeneGearView
         private int builtRows = -1, builtCols = -1; // 当前 tiles/装饰对应的棋盘尺寸
         private readonly Dictionary<ModelRig3D, TextMesh> labels = new Dictionary<ModelRig3D, TextMesh>();
         private HealthBars3D health;
+        private static Mesh flagstone;
         private byte[,] tileStyles;
-        private readonly Material[] tileMaterials = new Material[16];
+        private readonly Material[] tileMaterials = new Material[32];
+        private bool[,] preview;
+
+        public void SetSpellPreview(List<int[]> cells)
+        {
+            System.Array.Clear(preview,0,preview.Length);
+            if (cells == null || builtRows != sim.Rows || builtCols != sim.Cols) return;
+            foreach (var cell in cells) preview[cell[0],cell[1]] = true;
+        }
         private Material cursorMat;
         private BattleEffects3D effects;
-        public int PickMote(Vector2 point) => effects.PickMote(Camera.main, point);
+        public int PickMote(Vector2 point) => PickMote(point,point,false);
+        public int PickMote(Vector2 from, Vector2 to, bool touch) =>
+            sim.Motes.Count == 0 ? -1 : effects.PickMote(Camera.main,from,to,touch);
 
         public void SetSelection(int id, bool enemy = false)
         {
@@ -127,8 +138,20 @@ namespace GeneGearView
         public void BattleCameraPose(out Vector3 pos, out Quaternion rot)
         {
             float span = Mathf.Max(sim.Rows, sim.Cols);
-            pos = new Vector3(0f, span * 1.15f, -span * 0.95f);
-            rot = Quaternion.LookRotation(Vector3.zero - pos);
+            var camera = Camera.main;
+            float aspect = camera ? camera.aspect : 16f/9;
+            // At narrow aspect ratios leave the near-left tile clear of the deployment deck.
+            float narrow = Mathf.InverseLerp(1.77f,1.33f,aspect);
+            var focus = Vector3.left * (.085f*span*narrow);
+            var offset = new Vector3(0f, span * 1.15f, -span * 0.95f);
+            pos = focus + offset * Mathf.Max(1f,1.68f/Mathf.Max(.5f,aspect));
+            rot = Quaternion.LookRotation(-offset);
+        }
+
+        public void ResizeBattleFrame()
+        {
+            if (IsExpanding) BattleCameraPose(out endCamera,out endRotation);
+            else FrameCamera();
         }
 
         private void FrameCamera()
@@ -160,6 +183,7 @@ namespace GeneGearView
 
         private void BuildTiles()
         {
+            if (!flagstone) flagstone = MeshBuilder.Flagstone();
             var old = tiles;
             var previous = tileRenderers;
             int dr = (sim.Rows-builtRows)/2, dc = (sim.Cols-builtCols)/2;
@@ -167,6 +191,7 @@ namespace GeneGearView
             tiles = new GameObject[sim.Rows, sim.Cols];
             tileRenderers = new Renderer[sim.Rows, sim.Cols];
             tileStyles = new byte[sim.Rows,sim.Cols];
+            preview = new bool[sim.Rows,sim.Cols];
             for (int r = 0; r < sim.Rows; r++)
                 for (int c = 0; c < sim.Cols; c++)
                 {
@@ -185,6 +210,9 @@ namespace GeneGearView
                     var tile = GameObject.CreatePrimitive(PrimitiveType.Cube);
                     tile.name = "Tile_" + r + "_" + c;
                     tile.transform.SetParent(transform);
+                    tile.GetComponent<MeshFilter>().sharedMesh = flagstone;
+                    int turn = ((r*13+c*7+r*c*5) ^ ((r+c*3)>>1)) & 3;
+                    tile.transform.localRotation = Quaternion.Euler(0,turn*90,0);
                     var pos = ViewState.CellToWorld(r, c, sim.Rows, sim.Cols);
                     tile.transform.position = new Vector3(pos.x, -0.08f, pos.z);
                     tile.transform.localScale = new Vector3(0.96f, 0.16f, 0.96f);
@@ -318,7 +346,7 @@ namespace GeneGearView
                 model.transform.SetPositionAndRotation(s.SmoothPos, Quaternion.Euler(0f, s.FacingYaw, 0f));
                 model.Sample(s.Animation);
                 var head = s.SmoothPos + Vector3.up * (model.LabelHeight*s.Scale);
-                health.Add(head, s.HpFrac, isEnemy);
+                health.Add(head, s.HpFrac, isEnemy, s.ShieldFrac);
                 if (HoverRow >= 0 && HoverCol >= 0 &&
                     (ViewState.CellToWorld(HoverRow,HoverCol,sim.Rows,sim.Cols)-s.TargetPos).sqrMagnitude < .45f)
                 {
@@ -328,7 +356,8 @@ namespace GeneGearView
                     string caption = s.DisplayName+" "+s.Hp.ToString("0")+"/"+s.MaxHp.ToString("0")
                                    + (state.Length > 0 ? "\n"+state : "");
                     if (text.text != caption) text.text = caption;
-                    text.transform.SetPositionAndRotation(head + health.Rotation * (Vector3.up*.22f),health.Rotation);
+                    float offset = s.ShieldFrac > 0 ? .29f : .22f;
+                    text.transform.SetPositionAndRotation(head + health.Rotation * (Vector3.up*offset),health.Rotation);
                 }
                 else if (s.ShowingLabel)
                 {
@@ -362,7 +391,6 @@ namespace GeneGearView
             var mat = SceneDetail3D.StoneMaterial();
             mat.color = color * 1.18f;
             mat.SetColor("_EmissionColor", emission);
-            if (emission != Color.black) mat.EnableKeyword("_EMISSION");
             tileMaterials[style] = mat;
             return mat;
         }
@@ -377,6 +405,7 @@ namespace GeneGearView
                     int style = cell.Prion ? 1 : cell.Terrain == WebTerrain.Root ? 2 :
                         cell.Terrain == WebTerrain.Space ? 3 : 4 + ((r+c)&1);
                     if (hover) style += 8;
+                    if (preview[r,c]) style += 16;
                     if (!IsExpanding && tileStyles[r,c] == style) continue;
                     Color color; Color emission = Color.black;
                     float height = 0.16f;
@@ -384,6 +413,11 @@ namespace GeneGearView
                     else if (cell.Terrain == WebTerrain.Root) { color = new Color(0.30f, 0.54f, 0.32f); emission = new Color(0.01f, 0.05f, 0.015f); height = 0.22f; } // 深绿叠加，不荧光
                     else if (cell.Terrain == WebTerrain.Space) { color = new Color(0.44f, 0.36f, 0.64f); emission = new Color(0.04f, 0.02f, 0.10f); height = 0.20f; }
                     else color = (r + c) % 2 == 0 ? new Color(0.64f, 0.66f, 0.62f) : new Color(0.56f, 0.59f, 0.55f); // 暗湿石面
+                    if (preview[r,c])
+                    {
+                        color = Color.Lerp(color,new Color(.2f,.97f,.88f),.64f);
+                        emission += new Color(.015f,.19f,.16f);
+                    }
                     if (hover) color = Color.Lerp(color, Color.white, .22f);
                     if (tileStyles[r,c] != style)
                     {

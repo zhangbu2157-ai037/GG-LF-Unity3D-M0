@@ -20,6 +20,39 @@ namespace GeneGearView
         private void Tri(int mat, int a, int b, int c) { tris[mat].Add(a); tris[mat].Add(b); tris[mat].Add(c); }
         private void Quad(int mat, int a, int b, int c, int d) { Tri(mat, a, b, c); Tri(mat, a, c, d); }
 
+        // Clockwise in XZ. Duplicate the vertices along the lip to retain a cut stone edge.
+        internal static Mesh Flagstone()
+        {
+            var b = new MeshBuilder();
+            var rim = new[] {
+                new Vector2(.5f,.45f),new Vector2(.5f,-.45f),
+                new Vector2(.45f,-.5f),new Vector2(-.45f,-.5f),
+                new Vector2(-.5f,-.45f),new Vector2(-.5f,.45f),
+                new Vector2(-.45f,.5f),new Vector2(.45f,.5f)
+            };
+            int Corner(int i, float y, float width)
+            {
+                Vector2 p = rim[i%8]*width;
+                return b.V(new Vector3(p.x,y,p.y),p+Vector2.one*.5f);
+            }
+            int center = b.V(Vector3.up*.5f,Vector2.one*.5f);
+            for (int i=0;i<8;i++)
+            {
+                b.Tri(0,center,Corner(i,.5f,.93f),Corner(i+1,.5f,.93f));
+                b.Quad(0,Corner(i,.5f,.93f),Corner(i,.29f,1),Corner(i+1,.29f,1),Corner(i+1,.5f,.93f));
+                int Side(int j, float y, float u)
+                {
+                    Vector2 p = rim[j%8];
+                    return b.V(new Vector3(p.x,y,p.y),new Vector2(u,y*.16f+.45f));
+                }
+                b.Quad(0,Side(i,.29f,0),Side(i,-.5f,0),Side(i+1,-.5f,1),Side(i+1,.29f,1));
+            }
+            var mesh = b.Build("Bevelled flagstone");
+            mesh.subMeshCount = 1;
+            mesh.RecalculateTangents();
+            return mesh;
+        }
+
         // 车削：profile 为 (半径, 高度) 折线，绕 Y 轴旋转；seg 径向分段
         public void Lathe(Vector2[] profile, int mat, Matrix4x4 m, int seg = 18, float arc = 360f, float arcStart = 0f)
         {

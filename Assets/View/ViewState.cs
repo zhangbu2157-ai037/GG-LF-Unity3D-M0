@@ -23,6 +23,7 @@ namespace GeneGearView
         private bool eating;
         private double lastAbility;
         public float HpFrac = 1f;
+        public float ShieldFrac;
         public double Hp, MaxHp, Shield, Stability = 100, Cooldown;
         public string DisplayName = "";
         public bool Slowed, Stunned, Marked;
@@ -120,6 +121,8 @@ namespace GeneGearView
                 s.TargetPos = CellToWorld(pos.Row + half, pos.Col + half, sim.Rows, sim.Cols);
                 s.Scale = 1f + half * .55f;
                 s.MaxHp = u.MaxHp;
+                s.ShieldFrac = u.ShieldHp <= 0 ? 0 : u.ShieldMax > 0
+                    ? Mathf.Clamp01((float)(u.ShieldHp/u.ShieldMax)) : 1f;
                 s.Stability = u.Stability;
                 s.Animate(dt, u.Hp, u.ShieldHp, u.Cooldown, u.Ability == "sym_weaver" ? u.VineCooldown : u.AbilityTimer,
                           false, moving, u.MaxHp > 0 ? Mathf.Clamp01((float)(u.Hp / u.MaxHp)) : 1f);

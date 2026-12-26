@@ -16,7 +16,15 @@ namespace GeneGearSim.Canonical
             public string card;
         }
 
-        public const int Version = 1;
+        public const int Version = 2;
+        // Bump Rules for changes to simulation semantics even when GameData is unchanged.
+        public const string DataHash = "c51c068cc20b1e209fbdd405d58246b6d445695b6fe18df4909449c5d689b6af";
+        public const string Rules = "1-" + DataHash;
+        const string OriginalRules = "1-c51c068cc20b1e209fbdd405d58246b6d445695b6fe18df4909449c5d689b6af";
+        public string rules = Rules;
+        public int checkpointTick;
+        public string checkpoint;
+        public const int MaxTicks = 2000000;
         public int version = Version, ticks;
         public string faction;
         public bool endless;
@@ -39,8 +47,15 @@ namespace GeneGearSim.Canonical
         public void Step()
         {
             if (!Active) return;
+            int cleared = Sim.ClearedWave;
             Sim.Step();
             ticks++;
+            if (endless && Sim.ClearedWave != cleared && Sim.Phase == SimPhase.Prep)
+            {
+                checkpoint = Sim.CaptureBoundary(seed,ticks);
+                checkpointTick = ticks;
+                commands.Clear();
+            }
         }
 
         public bool Issue(Action action, int row = 0, int col = 0, int id = 0, string card = null)
@@ -67,13 +82,23 @@ namespace GeneGearSim.Canonical
             }
         }
 
+        public static bool Compatible(int version, string rules) =>
+            version == 1 ? Rules == OriginalRules && (string.IsNullOrEmpty(rules) || rules == OriginalRules)
+                         : version == Version && rules == Rules;
+
+        public bool ValidRange => checkpointTick >= 0 && ticks >= checkpointTick &&
+            ticks - checkpointTick <= MaxTicks && (checkpointTick == 0
+                ? string.IsNullOrEmpty(checkpoint)
+                : version == Version && endless && faction == "chaos" && !string.IsNullOrEmpty(checkpoint));
+
         public bool Restore(string expectedFaction, bool expectedEndless)
         {
-            if (version != Version || faction != expectedFaction || endless != expectedEndless ||
-                ticks < 0 || ticks > 2000000 || commands == null) return false;
+            if (!Compatible(version,rules) || faction != expectedFaction || endless != expectedEndless ||
+                !ValidRange || commands == null) return false;
             Sim = NewSimulation();
+            if (checkpointTick > 0 && !Sim.RestoreBoundary(checkpoint,seed,checkpointTick)) return false;
             int index = 0;
-            for (int i = 0; i <= ticks; i++)
+            for (int i = checkpointTick; i <= ticks; i++)
             {
                 while (index < commands.Count && commands[index].tick == i)
                     if (!Active || !Apply(commands[index++])) return false;
@@ -81,7 +106,10 @@ namespace GeneGearSim.Canonical
                 if (!Active) return false;
                 Sim.Step();
             }
-            return index == commands.Count;
+            if (index != commands.Count) return false;
+            version = Version;
+            rules = Rules;
+            return true;
         }
     }
 }

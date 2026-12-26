@@ -46,6 +46,41 @@ namespace GeneGearTests
         }
 
         [Test]
+        public void ShieldSharesHealthBorderAndDisappearsAtZero()
+        {
+            var sim = CanonicalSimulation.CreateSandbox("sprout");
+            var u = sim.SandboxUnit;
+            var board = new GameObject("ShieldTest").AddComponent<BoardView3D>();
+            var original = Camera.main;
+            try
+            {
+                board.Init(sim);
+                u.ShieldHp = 250;
+                u.ShieldMax = 1000;
+                board.Refresh(.02f);
+                var mesh = board.transform.Find("Health bars").GetComponent<MeshFilter>().sharedMesh;
+                var v = mesh.vertices;
+                Assert.AreEqual(16,mesh.vertexCount);
+                Assert.Less(Vector3.Distance(v[1],v[8]),.0001f);
+                Assert.Less(Vector3.Distance(v[2],v[11]),.0001f);
+                Assert.AreEqual(.2f,Vector3.Distance(v[12],v[15]),.001f);
+                u.ShieldHp = u.ShieldMax;
+                board.Refresh(.02f);
+                v = mesh.vertices;
+                Assert.AreEqual(.8f,Vector3.Distance(v[12],v[15]),.001f);
+                u.ShieldHp = 0;
+                u.Shield = 2; // Quarantine charges are not shield HP.
+                board.Refresh(.02f);
+                Assert.AreEqual(8,mesh.vertexCount);
+            }
+            finally
+            {
+                Object.DestroyImmediate(board.gameObject);
+                if (!original && Camera.main) Object.DestroyImmediate(Camera.main.gameObject);
+            }
+        }
+
+        [Test]
         public void HealthGeometryShrinksOnDeathAndClearsOnRecall()
         {
             var sim = CanonicalSimulation.CreateSandbox("sprout");
@@ -202,6 +237,9 @@ namespace GeneGearTests
         }
 
         [TestCase("sprout", BattleCueType.Launch)]
+        [TestCase("ark_sniper", BattleCueType.Launch)]
+        [TestCase("multi_shooter", BattleCueType.Launch)]
+        [TestCase("arc_scatterer", BattleCueType.Arc)]
         [TestCase("ark_infantry", BattleCueType.Launch)]
         [TestCase("ark_rad", BattleCueType.Pulse)]
         [TestCase("observer", BattleCueType.Beam)]
@@ -244,6 +282,174 @@ namespace GeneGearTests
             {
                 Object.DestroyImmediate(board.gameObject);
                 if (existingCamera == null && Camera.main != null) Object.DestroyImmediate(Camera.main.gameObject);
+            }
+        }
+
+        [Test]
+        public void NoTargetNoMuzzleAndPointBlankHitIsEmittedOnlyOnce()
+        {
+            var sim = CanonicalSimulation.CreateSandbox("ark_infantry");
+            var cues = new List<BattleCue>();
+            sim.Presented += cues.Add;
+            sim.SandboxUnit.Cooldown = 0;
+            sim.StepSandbox(.05);
+            Assert.IsEmpty(cues);
+            var u = sim.SandboxUnit;
+            var enemy = sim.SpawnEnemyAt("crawler",u.Row,u.Col+.16,500);
+            sim.StepSandbox(.05);
+            Assert.AreEqual(2,cues.Count);
+            Assert.AreEqual(BattleCueType.Launch,cues[0].Type);
+            Assert.AreEqual(BattleCueType.Impact,cues[1].Type);
+            Assert.AreEqual(cues[0].Projectile,cues[1].Projectile);
+            Assert.AreEqual(enemy.Id,cues[1].Target);
+            Assert.IsEmpty(sim.Projectiles);
+            sim.StepSandbox(.05);
+            Assert.AreEqual(2,cues.Count);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ProjectileAfterExpansionHitsInterceptorOrExpiresWithoutFalseImpact(bool intercept)
+        {
+            var sim = CanonicalSimulation.CreateSandbox("sprout");
+            var cues = new List<BattleCue>();
+            sim.Presented += cues.Add;
+            var u = sim.SandboxUnit;
+            var first = sim.SpawnEnemyAt("crawler",u.Row,u.Col+2,500);
+            u.Cooldown = 0;
+            sim.StepSandbox(.05);
+            Assert.AreEqual(1,sim.Projectiles.Count);
+            Assert.AreEqual(first.Id,cues[0].Target);
+            first.Hp = 0;
+            u.Cooldown = 50;
+            Assert.IsTrue(sim.ExpandBoardTo(7,7));
+            var blocker = intercept ? sim.SpawnEnemyAt("crawler",u.Row,u.Col+1,500) : null;
+            if (blocker != null) blocker.Speed = 0;
+            for (int i=0;i<12;i++) sim.StepSandbox(.05);
+            Assert.IsEmpty(sim.Projectiles);
+            Assert.AreEqual(intercept ? 2 : 1,cues.Count);
+            if (intercept)
+            {
+                Assert.AreEqual(BattleCueType.Impact,cues[1].Type);
+                Assert.AreEqual(blocker.Id,cues[1].Target);
+                Assert.AreEqual(cues[0].Projectile,cues[1].Projectile);
+                Assert.AreEqual(cues[0].X+1,cues[1].X,.001);
+                Assert.AreEqual(cues[0].Z,cues[1].Z,.001);
+            }
+        }
+
+        [Test]
+        public void ArcFollowsPreviousVictimEvenWhenFirstHitKillsIt()
+        {
+            var s = CanonicalSimulation.CreateSandbox("arc_scatterer");
+            var a = s.SpawnEnemyAt("crawler",2,3,1);
+            var b = s.SpawnEnemyAt("crawler",2,3.6,500);
+            var links = new List<BattleCue>();
+            s.Presented += cue => { if (cue.Type == BattleCueType.Arc) links.Add(cue); };
+            s.SandboxUnit.Cooldown = 0;
+            s.StepSandbox(.05);
+            Assert.IsFalse(a.Alive);
+            Assert.AreEqual(2,links.Count);
+            Assert.AreEqual(s.SandboxUnit.Id,links[0].Source);
+            Assert.AreEqual(a.Id,links[0].Target);
+            Assert.AreEqual(a.Id,links[1].Source);
+            Assert.IsTrue(links[1].EnemySource);
+            Assert.AreEqual(links[0].X,links[1].FromX);
+            Assert.AreEqual(b.Id,links[1].Target);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SniperExtraHitUsesActualVictimAndLevel(bool suppressed)
+        {
+            var s = CanonicalSimulation.CreateSandbox("ark_sniper");
+            var amp = CanonicalSimulation.CreateSandbox("ark_amp").SandboxUnit;
+            amp.Id = s.NextEntityId++;
+            amp.Row = 0;
+            s.Units.Add(amp);
+            s.SandboxUnit.Cooldown = 0;
+            s.SpawnEnemyAt(suppressed ? "wallbreaker" : "crawler",2,3,500);
+            var b = s.SpawnEnemyAt("crawler",2,3.6,500);
+            s.SpawnEnemyAt("crawler",2,4,500);
+            var hits = new List<int>();
+            s.Presented += cue => { if (cue.Type == BattleCueType.Pierce) hits.Add(cue.Target); };
+            s.StepSandbox(.05);
+            Assert.AreEqual(suppressed ? 0 : 1,s.SandboxUnit.Level);
+            if (suppressed)
+            {
+                Assert.IsEmpty(hits);
+                Assert.AreEqual(500,b.Hp);
+            }
+            else
+            {
+                CollectionAssert.AreEqual(new[] { b.Id },hits);
+                Assert.Less(b.Hp,500);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HealingFeedbackRequiresActualRecovery(bool damaged)
+        {
+            var s = new CampaignRun("plant",false,42).Sim;
+            Assert.IsTrue(s.TryDeploy("sym_amp",0,0));
+            if (damaged) s.Units[0].Hp -= 10;
+            var heals = new List<int>();
+            s.Presented += cue => { if (cue.Type == BattleCueType.Heal) heals.Add(cue.Target); };
+            Assert.IsTrue(s.TryDeploy("purge_spore",0,0),s.LastError);
+            Assert.AreEqual(damaged ? 1 : 0,heals.Count);
+            if (damaged) Assert.AreEqual(s.Units[0].Id,heals[0]);
+        }
+
+        [Test]
+        public void AcidAndShieldUseOppositeSourcesAndSameAlly()
+        {
+            var s = CanonicalSimulation.CreateSandbox("ark_shieldman");
+            var ally = CanonicalSimulation.CreateSandbox("ark_infantry").SandboxUnit;
+            ally.Id = s.NextEntityId++;
+            ally.Col = 3;
+            s.Units.Add(ally);
+            var enemy = s.SpawnEnemyAt("acid_spitter",2,4,500);
+            enemy.AttackCooldown = s.SandboxUnit.Cooldown = 0;
+            BattleCue acid = default, shield = default;
+            s.Presented += cue => {
+                if (cue.Type == BattleCueType.Shield) shield = cue;
+                if (cue.Type == BattleCueType.Acid) acid = cue;
+            };
+            s.StepSandbox(.05);
+            Assert.AreEqual(s.SandboxUnit.Id,shield.Source);
+            Assert.AreEqual(ally.Id,shield.Target);
+            Assert.AreEqual(enemy.Id,acid.Source);
+            Assert.IsTrue(acid.EnemySource);
+            Assert.AreEqual(ally.Id,acid.Target);
+            Assert.AreEqual(ally.Col,s.AcidCells[0].Col);
+        }
+
+        [Test]
+        public void FastMoteSweepIsBoundedByEndpointsAndTouchHasMoreTolerance()
+        {
+            var run = new CampaignRun("plant",false,42);
+            var board = new GameObject("SwipeTest").AddComponent<BoardView3D>();
+            var original = Camera.main;
+            try
+            {
+                board.Init(run.Sim);
+                var m = new CanonicalMote { Id=5, Row=2, ColF=3, Value=22, MaxLife=6, Life=6 };
+                run.Sim.Motes.Add(m);
+                Vector2 p = Camera.main.WorldToScreenPoint(ViewState.CellToWorld(m.Row,m.ColF,
+                    run.Sim.Rows,run.Sim.Cols)+Vector3.up*1.38f);
+                float radius = Mathf.Max(18,Screen.height*.033f);
+                Vector2 side = Vector2.right*radius*4;
+                Assert.AreEqual(5,board.PickMote(p-side,p+side,false));
+                Assert.AreEqual(-1,board.PickMote(p+side,p+side*2,true));
+                p.y += radius*1.18f;
+                Assert.AreEqual(-1,board.PickMote(p-side,p+side,false));
+                Assert.AreEqual(5,board.PickMote(p+side,p-side,true));
+            }
+            finally
+            {
+                Object.DestroyImmediate(board.gameObject);
+                if (!original && Camera.main) Object.DestroyImmediate(Camera.main.gameObject);
             }
         }
 
@@ -334,6 +540,93 @@ namespace GeneGearTests
                 Object.DestroyImmediate(rig.gameObject);
                 Object.DestroyImmediate(baked);
             }
+        }
+
+        [Test]
+        public void PlantStalkReboundsAfterWindup()
+        {
+            var rig = ModelFactory3D.BuildRig("sprout","plant",false);
+            try
+            {
+                var stem = rig.GetComponent<SkinnedMeshRenderer>().bones[1];
+                var pose = RigPose.Rest(0);
+                pose.AttackAge = .06f;
+                rig.Sample(pose);
+                Assert.Less(Mathf.DeltaAngle(0,stem.localEulerAngles.x),-10);
+                pose.AttackAge = .17f;
+                rig.Sample(pose);
+                Assert.Greater(Mathf.DeltaAngle(0,stem.localEulerAngles.x),4);
+                pose.AttackAge = .6f;
+                rig.Sample(pose);
+                Assert.AreEqual(Quaternion.identity,stem.localRotation);
+            }
+            finally { Object.DestroyImmediate(rig.gameObject); }
+        }
+
+        [Test]
+        public void ArkGunRecoilsAndReturnsWithoutRootDrift()
+        {
+            var rig = ModelFactory3D.BuildRig("ark_infantry","human",false);
+            try
+            {
+                var pose = RigPose.Rest(0);
+                rig.Sample(pose);
+                var muzzle = rig.Emitter("ark_infantry");
+                pose.AttackAge = .038f;
+                rig.Sample(pose);
+                Assert.Less(rig.Emitter("ark_infantry").z,muzzle.z-.10f);
+                pose.AttackAge = .32f;
+                rig.Sample(pose);
+                Assert.Less((rig.Emitter("ark_infantry")-muzzle).sqrMagnitude,.000001f);
+                Assert.AreEqual(Vector3.zero,rig.transform.position);
+            }
+            finally { Object.DestroyImmediate(rig.gameObject); }
+        }
+
+        [Test]
+        public void ObserverStabilizesAtBeamPeak()
+        {
+            var rig = ModelFactory3D.BuildRig("observer","third",false);
+            try
+            {
+                var body = rig.GetComponent<SkinnedMeshRenderer>().bones[1];
+                var pose = RigPose.Rest(.9f);
+                rig.Sample(pose);
+                var idle = body.localPosition;
+                Assert.Greater(Mathf.Abs(idle.x),.02f);
+                Assert.Greater(Quaternion.Angle(Quaternion.identity,body.localRotation),3);
+                pose.AttackAge = .07f;
+                rig.Sample(pose);
+                Assert.AreEqual(Quaternion.identity,body.localRotation);
+                Assert.Greater(body.localPosition.y,idle.y);
+            }
+            finally { Object.DestroyImmediate(rig.gameObject); }
+        }
+
+        [Test]
+        public void ChaosCounterRotationAndPulseFreezeWithPoseTime()
+        {
+            var rig = ModelFactory3D.BuildRig("chaos_infinite_energy","chaos",false);
+            try
+            {
+                var bones = rig.GetComponent<SkinnedMeshRenderer>().bones;
+                var a = System.Array.Find(bones,b => b.name == "Orbit_A");
+                var b = System.Array.Find(bones,b => b.name == "Orbit_B");
+                var core = System.Array.Find(bones,b => b.name == "Core");
+                rig.Sample(RigPose.Rest(0));
+                Assert.Less(a.localScale.x,.85f);
+                Assert.Greater(core.localScale.x,1.2f);
+                var pose = RigPose.Rest(.43f);
+                rig.Sample(pose);
+                Assert.Greater(Mathf.DeltaAngle(0,a.localEulerAngles.y),10);
+                Assert.Less(Mathf.DeltaAngle(0,b.localEulerAngles.y),-10);
+                var q = a.rotation;
+                var p = core.position;
+                rig.Sample(pose);
+                Assert.AreEqual(q,a.rotation);
+                Assert.AreEqual(p,core.position);
+            }
+            finally { Object.DestroyImmediate(rig.gameObject); }
         }
 
         [Test]

@@ -100,7 +100,7 @@ namespace GeneGearView
             LastTriCount = definition.Triangles;
             var root = new GameObject((isEnemy ? "Enemy3D_" : "Unit3D_") + defId);
             var rig = root.AddComponent<ModelRig3D>();
-            rig.Initialize(definition, mats);
+            rig.Initialize(definition, mats, isEnemy ? "enemy" : faction);
             return rig;
         }
 

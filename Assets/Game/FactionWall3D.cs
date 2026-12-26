@@ -6,7 +6,7 @@ using GeneGearView;
 // 阵营选择石墙（界面 X）：峡谷左侧一面石墙，1 行 4 列刻四种协议 LOGO。
 // 与战斗场景 Y 同处一个场景，仅相机视角不同；墙体独立于棋盘根，
 // 不随棋盘扩张/重开销毁。LOGO 程序化刻痕纹理（共生圆/方舟方/观测三角/混沌组合），
-// 默认灰色；已解锁者随鼠标靠近（射线与墙面交点距离）逐渐变亮，未解锁不变色。
+// 珐琅徽章随鼠标靠近逐渐变亮，未解锁时保持灰色。
 public sealed class FactionWall3D : MonoBehaviour
 {
     public static readonly string[] FactionOrder = { "plant", "human", "third", "chaos" };
@@ -26,12 +26,14 @@ public sealed class FactionWall3D : MonoBehaviour
         public bool Unlocked;
         public Vector3 Center;
         public Material Mat;
+        public Transform Glyph;
         public TextMesh NameText;
         public Color FactionColor;
         public float Glow;        // 当前亮度 0..1（平滑逼近目标，渐变）
     }
 
     private readonly List<Logo> logos = new List<Logo>();
+    float wallTime;
     private static readonly Color GrayColor = new Color(0.48f, 0.50f, 0.49f);
 
     public string HoveredFaction { get; private set; }
@@ -47,34 +49,39 @@ public sealed class FactionWall3D : MonoBehaviour
         rot = Quaternion.LookRotation(new Vector3(WallX, LogoY, 0f) - pos);
     }
 
-    public void UnlockMixed()
+    public void SetMixedUnlocked(bool unlocked)
     {
         foreach (var logo in logos)
         {
-            if (logo.FactionId != "chaos" || logo.Unlocked) continue;
-            logo.Unlocked = true;
-            logo.NameText.text = GameData.Faction("chaos").Name;
-            var previous = logo.Mat.mainTexture;
-            logo.Mat.mainTexture = GlyphTexture(GameData.Faction("chaos").Symbol, false);
-            Destroy(previous);
+            if (logo.FactionId != "chaos" || logo.Unlocked == unlocked) continue;
+            logo.Unlocked = unlocked;
+            logo.NameText.text = GameData.Faction("chaos").Name + (unlocked ? "" : "\n未解锁");
         }
     }
 
     public void Build(System.Func<string, bool> isUnlocked)
     {
         // 石墙主体：岩纹石板 + 深色内嵌面 + 上下横梁
-        var rock = new Material(Shader.Find("Standard"));
-        rock.mainTexture = SceneDetail3D.RockTexture();
+        var rock = SceneDetail3D.StoneMaterial(true);
+        rock.mainTextureScale = new Vector2(3f,1.5f);
         rock.color = new Color(0.85f, 0.90f, 0.85f);
         rock.SetFloat("_Glossiness", 0.35f);
         Slab("FactionWall", new Vector3(WallX, 1.95f, 0f),
              new Vector3(0.6f, 5.4f, 11.4f), rock);
-        var inset = new Material(Shader.Find("Standard"));
-        inset.mainTexture = SceneDetail3D.StoneTexture();
-        inset.color = new Color(0.58f, 0.62f, 0.60f);
-        inset.SetFloat("_Glossiness", 0.5f);
+        var inset = SceneDetail3D.StoneMaterial(true);
+        inset.mainTextureScale = new Vector2(4f,1.25f);
+        inset.color = new Color(.68f,.78f,.8f);
+        inset.SetFloat("_Glossiness", .23f);
         Slab("FactionWallInset", new Vector3(FaceX - 0.03f, LogoY, 0f),
              new Vector3(0.06f, 3.1f, 10.2f), inset);
+        var bronze = new Material(Shader.Find("Standard"));
+        bronze.mainTexture = SceneDetail3D.RockTexture();
+        bronze.mainTextureScale = new Vector2(6,1);
+        bronze.color = new Color(1.9f,1.4f,.8f);
+        bronze.SetFloat("_Metallic",.54f);
+        bronze.SetFloat("_Glossiness",.48f);
+        for (int side=-1;side<=1;side+=2)
+            Slab("Inlay",new Vector3(FaceX,LogoY+side*1.55f,0),new Vector3(.06f,.046f,10.2f),bronze);
         Slab("FactionWallLintel", new Vector3(WallX + 0.1f, 4.85f, 0f),
              new Vector3(0.95f, 0.5f, 11.9f), rock);
         // 石墙前暖色聚光：照亮 LOGO 区，与峡谷冷绿形成对比
@@ -103,8 +110,8 @@ public sealed class FactionWall3D : MonoBehaviour
             float z = (i - (FactionOrder.Length - 1) * 0.5f) * LogoSpacing;
             var center = new Vector3(FaceX + 0.02f, LogoY, z);
 
-            var mat = new Material(Shader.Find("Sprites/Default"));
-            mat.mainTexture = GlyphTexture(def != null ? def.Symbol : id, !unlocked);
+            var mat = new Material(Resources.Load<Shader>("Insignia"));
+            mat.mainTexture = GlyphTexture(def != null ? def.Symbol : id);
             mat.color = GrayColor;
             mat.renderQueue = 3200;
             var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -140,6 +147,7 @@ public sealed class FactionWall3D : MonoBehaviour
                 Unlocked = unlocked,
                 Center = center,
                 Mat = mat,
+                Glyph = quad.transform,
                 NameText = tm,
                 FactionColor = ParseHex(def != null ? def.Color : "#FFFFFF"),
                 Glow = 0f,
@@ -165,6 +173,7 @@ public sealed class FactionWall3D : MonoBehaviour
     // 未解锁 LOGO 目标亮度恒为 0（靠近不变色）。
     public void UpdateGlow(Camera cam, Vector2 screenPos, float dt)
     {
+        wallTime += dt;
         Vector3? hit = WallPoint(cam, screenPos);
         HoveredFaction = null;
         HoveredUnlocked = false;
@@ -188,9 +197,34 @@ public sealed class FactionWall3D : MonoBehaviour
                 }
             }
             logo.Glow = Mathf.MoveTowards(logo.Glow, target, dt * 2.2f);
-            Color c = Color.Lerp(GrayColor, logo.FactionColor * 1.25f, logo.Glow);
-            logo.Mat.color = c;
-            logo.NameText.color = Color.Lerp(GrayColor, Color.white, logo.Glow * 0.85f);
+            float glow = logo.Unlocked ? logo.Glow : 0f;
+            var rest = logo.Unlocked ? Color.Lerp(GrayColor,logo.FactionColor,.52f) : GrayColor;
+            logo.Mat.color = Color.Lerp(rest,logo.FactionColor,glow);
+            logo.Mat.SetFloat("_Focus",glow);
+            logo.NameText.color = Color.Lerp(rest,Color.white,glow);
+            // Keep the hit centre and title fixed while the emblem responds to focus.
+            float zoom = 1f, roll = 0f, rise = 0f;
+            switch (logo.FactionId)
+            {
+                case "plant":
+                    zoom += glow*(.06f+.035f*Mathf.Sin(3f*wallTime));
+                    break;
+                case "human":
+                    float lockIn = Mathf.SmoothStep(0,1,glow);
+                    zoom += lockIn*.065f;
+                    rise = .05f*lockIn;
+                    break;
+                case "third":
+                    rise = glow*(.07f+.05f*Mathf.Sin(2f*wallTime));
+                    roll = glow*4f*Mathf.Sin(wallTime);
+                    break;
+                case "chaos":
+                    roll = glow*7f*Mathf.Sin(wallTime*2.1f);
+                    zoom += glow*(.05f+.035f*Mathf.Cos(wallTime*4.2f));
+                    break;
+            }
+            logo.Glyph.SetPositionAndRotation(logo.Center+Vector3.up*rise,Quaternion.Euler(0,-90,roll));
+            logo.Glyph.localScale = new Vector3(LogoSize*zoom,LogoSize*zoom,1f);
         }
     }
 
@@ -258,7 +292,7 @@ public sealed class FactionWall3D : MonoBehaviour
         }
     }
 
-    private static Texture2D GlyphTexture(string symbol, bool locked)
+    private static Texture2D GlyphTexture(string symbol)
     {
         var segs = new List<Seg>();
         var o = Vector2.zero;
@@ -285,26 +319,12 @@ public sealed class FactionWall3D : MonoBehaviour
                 AddPoly(segs, new Vector2(0f, -0.30f), 0.52f, 3, 90f);
                 break;
         }
-        if (locked)
-        {
-            // 锁：锁梁弧 + 锁体方框，叠在 LOGO 中心
-            for (int i = 0; i < 16; i++)
-            {
-                float a0 = i * Mathf.PI / 16f, a1 = (i + 1) * Mathf.PI / 16f;
-                segs.Add(new Seg(new Vector2(Mathf.Cos(a0) * 0.20f, 0.08f + Mathf.Sin(a0) * 0.24f),
-                                 new Vector2(Mathf.Cos(a1) * 0.20f, 0.08f + Mathf.Sin(a1) * 0.24f)));
-            }
-            segs.Add(new Seg(new Vector2(-0.30f, 0.08f), new Vector2(0.30f, 0.08f)));
-            segs.Add(new Seg(new Vector2(0.30f, 0.08f), new Vector2(0.30f, -0.38f)));
-            segs.Add(new Seg(new Vector2(0.30f, -0.38f), new Vector2(-0.30f, -0.38f)));
-            segs.Add(new Seg(new Vector2(-0.30f, -0.38f), new Vector2(-0.30f, 0.08f)));
-            AddRing(segs, new Vector2(0f, -0.15f), 0.06f, 12);
-        }
+        // Lock state is indicated by desaturation and the caption below the emblem.
 
         int n = 256;
-        var tex = new Texture2D(n, n, TextureFormat.RGBA32, true);
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, true, true);
         var px = new Color[n * n];
-        float halfWidth = 0.045f;
+        var grains = new System.Random(781);
         for (int y = 0; y < n; y++)
             for (int x = 0; x < n; x++)
             {
@@ -315,14 +335,16 @@ public sealed class FactionWall3D : MonoBehaviour
                 {
                     Vector2 ab = s.B - s.A;
                     float t = Mathf.Clamp01(Vector2.Dot(p - s.A, ab) / Mathf.Max(ab.sqrMagnitude, 1e-6f));
-                    float dd = Vector2.Distance(p, s.A + ab * t);
+                    float dd = (p - s.A - ab*t).sqrMagnitude;
                     if (dd < d) d = dd;
                 }
-                float a = Mathf.Clamp01(1f - (d - halfWidth) / 0.035f);
-                px[y * n + x] = new Color(1f, 1f, 1f, a);
+                // Distance in red, fine scratches and a brushed grain in green/blue.
+                float brushed = Mathf.PerlinNoise(x*.043f,y*.71f);
+                px[y * n + x] = new Color(Mathf.Clamp01(Mathf.Sqrt(d)*5f),
+                    (float)grains.NextDouble(),brushed,1);
             }
         tex.SetPixels(px);
-        tex.Apply();
+        tex.Apply(true,true);
         tex.wrapMode = TextureWrapMode.Clamp;
         return tex;
     }
