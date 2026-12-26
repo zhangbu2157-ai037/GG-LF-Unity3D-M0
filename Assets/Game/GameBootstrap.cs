@@ -285,6 +285,9 @@ public sealed partial class GameBootstrap : MonoBehaviour
         panel.scaleMode = PanelScaleMode.ScaleWithScreenSize;
         panel.referenceResolution = new Vector2Int(1600, 900);
         panel.match = 0.5f;
+        // 必须指定运行时主题：无主题时默认字体度量失效，文字会巨大化/拉伸重叠
+        var theme = Resources.Load<ThemeStyleSheet>("UI/RuntimeTheme");
+        if (theme != null) panel.themeStyleSheet = theme;
         doc.panelSettings = panel;
         var root = doc.rootVisualElement;
         root.style.flexDirection = FlexDirection.Row;
@@ -338,7 +341,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
             catLabel.style.fontSize = 15; catLabel.style.color = Color.white;
             catLabel.style.marginLeft = 4;
             btn.Add(catLabel);
-            btn.style.flexGrow = 1; btn.style.minHeight = 44;
+            btn.style.flexGrow = 1; btn.style.minHeight = 44; btn.style.fontSize = 15;
             categoryButtons[catId] = btn;
             catRow.Add(btn);
         }
@@ -530,7 +533,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
             label.style.fontSize = 14;
             label.style.marginLeft = 8;
             btn.Add(label);
-            btn.style.height = 64; btn.style.minHeight = 44;
+            btn.style.height = 64; btn.style.minHeight = 44; btn.style.fontSize = 14;
             cardRail.Add(btn);
             cardButtons[id] = new CardButtonRefs { Btn = btn, Icon = icon, Label = label };
         }
