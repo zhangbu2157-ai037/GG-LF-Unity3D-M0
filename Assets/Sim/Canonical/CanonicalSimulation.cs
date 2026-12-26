@@ -113,6 +113,16 @@ namespace GeneGearSim.Canonical
         public bool Alive { get { return Hp > 0 && !Leaked; } }
     }
 
+    // Optional presentation stream. Values are copied before entities are removed or the board expands.
+    public enum BattleCueType { Launch, Impact, Beam, Pulse }
+    public struct BattleCue
+    {
+        public BattleCueType Type;
+        public int Source, Target, Projectile;
+        public string Card;
+        public double X, Z;
+    }
+
     public sealed class CanonicalProjectile
     {
         public int Id;
@@ -202,6 +212,14 @@ namespace GeneGearSim.Canonical
         public bool Elite;
     }
 
+    // 卡牌当前可用性（只读查询，供 UI 置灰；不改 LastError、不改规则）
+    public sealed class CardAvailability
+    {
+        public bool Available;
+        public string Reason = "";
+        public double Cost; // 实际费用（含折扣）
+    }
+
     public sealed class DeployVerdict
     {
         public bool Ok;
@@ -248,6 +266,7 @@ namespace GeneGearSim.Canonical
         public readonly string FactionId;
         public readonly FactionDef Faction;
         public readonly bool Endless;
+        public readonly bool Campaign;
         public int Rows, Cols;
         public WebCell[,] Cells;
         public SimPhase Phase = SimPhase.Prep;
@@ -268,6 +287,16 @@ namespace GeneGearSim.Canonical
         public readonly List<CanonicalUnit> Units = new List<CanonicalUnit>();
         public readonly List<CanonicalEnemy> Enemies = new List<CanonicalEnemy>();
         public readonly List<CanonicalProjectile> Projectiles = new List<CanonicalProjectile>();
+        public event Action<BattleCue> Presented;
+
+        private void Cue(BattleCueType type, int source, string card, double row, double col,
+                         int target = 0, int projectile = 0)
+        {
+            Presented?.Invoke(new BattleCue {
+                Type = type, Source = source, Card = card, Target = target, Projectile = projectile,
+                X = col - (Cols - 1) * .5, Z = (Rows - 1) * .5 - row
+            });
+        }
         public readonly List<PendingShot> PendingShots = new List<PendingShot>();
         public readonly List<AcidCell> AcidCells = new List<AcidCell>();
         public readonly List<Corpse> Corpses = new List<Corpse>();
@@ -319,16 +348,18 @@ namespace GeneGearSim.Canonical
             }
         }
 
-        public CanonicalSimulation(string factionId, uint seed = 0x1A2B3C4D, int? initialRows = null)
+        public CanonicalSimulation(string factionId, uint seed = 0x1A2B3C4D, int? initialRows = null, bool campaign = false, bool endlessMode = false)
         {
             Faction = GameData.Faction(factionId);
             if (Faction == null) throw new ArgumentException("unknown faction: " + factionId);
             FactionId = factionId;
-            Endless = Faction.Endless;
+            Campaign = campaign;
+            Endless = Faction.Endless && (!campaign || endlessMode);
             int size = initialRows ?? (Faction.StartRows > 0 ? (int)Faction.StartRows : 7);
-            Rows = Cols = size;
+            Rows = campaign ? (Faction.Endless ? 5 : 1) : size;
+            Cols = campaign ? 7 : size;
             RngState = seed;
-            Cells = CreateBoard(size, FactionId == "plant" || Faction.Endless ? 2 : 0);
+            Cells = CreateBoard(FactionId == "plant" || Faction.Endless ? 2 : 0);
             Energy = Faction.StartEnergy;
             Core = Faction.Core;
             CoreMax = Faction.CoreMax;
@@ -367,11 +398,11 @@ namespace GeneGearSim.Canonical
             }
         }
 
-        private WebCell[,] CreateBoard(int size, int rootCols)
+        private WebCell[,] CreateBoard(int rootCols)
         {
-            var cells = new WebCell[size, size];
-            for (int row = 0; row < size; row++)
-                for (int col = 0; col < size; col++)
+            var cells = new WebCell[Rows, Cols];
+            for (int row = 0; row < Rows; row++)
+                for (int col = 0; col < Cols; col++)
                     cells[row, col] = new WebCell
                     {
                         Terrain = col < rootCols ? WebTerrain.Root : WebTerrain.Undefined,
@@ -381,7 +412,7 @@ namespace GeneGearSim.Canonical
         }
 
         public int ActiveWaveId { get { return WaveIndex + 1; } }
-        public int TotalWaves { get { return GameData.Waves.Length; } }
+        public int TotalWaves { get { return Campaign && !Faction.Endless ? 6 : GameData.Waves.Length; } }
 
         public int ELevel
         {
@@ -643,6 +674,29 @@ namespace GeneGearSim.Canonical
                 if (u.Row <= row && row < u.Row + u.Size && u.Col <= col && col < u.Col + u.Size) return u;
             }
             return null;
+        }
+
+        // 与 CanPlay 部署前判定一致（不含落点相关：占地/根系/腐化/敌人占格）
+        public CardAvailability GetCardAvailability(string cardId)
+        {
+            var def = GameData.Card(cardId);
+            if (def == null) return new CardAvailability { Reason = "没有这张卡" };
+            double cost = EffectiveCost(def);
+            if (!Supported.Contains(cardId))
+                return new CardAvailability { Reason = "这张卡的原生规则尚未接入：" + def.Name, Cost = cost };
+            if (Phase != SimPhase.Prep && Phase != SimPhase.Wave)
+                return new CardAvailability { Reason = "当前阶段无法部署", Cost = cost };
+            var slot = Slot(cardId);
+            if (slot == null) return new CardAvailability { Reason = "没有这张卡", Cost = cost };
+            string availability = AvailabilityReason(def);
+            if (availability != "") return new CardAvailability { Reason = availability, Cost = cost };
+            if (def.Kind == "unit" && def.Unique && UnitCount(cardId) > 0)
+                return new CardAvailability { Reason = "全场只能存在 1 座【" + def.Name + "】", Cost = cost };
+            if (slot.Cooldown > 0)
+                return new CardAvailability { Reason = "冷却 " + slot.Cooldown.ToString("0.0") + "s", Cost = cost };
+            if (Energy < cost)
+                return new CardAvailability { Reason = "能量不足（需要 " + cost.ToString("0") + "）", Cost = cost };
+            return new CardAvailability { Available = true, Cost = cost };
         }
 
         public DeployVerdict CanPlay(string cardId, int row, int col)
@@ -1986,6 +2040,7 @@ namespace GeneGearSim.Canonical
                     if (FactionHas("human") && IsPinned(target)) damage *= 1.35;
                     if (FactionHas("third") && target.MarkTimer > 0 && !target.Def.MarkImmune) damage *= 1.2;
                     double maxRadius = Math.Max(.5, u.Range);
+                    Cue(BattleCueType.Pulse, u.Id, u.CardId, u.Row, u.Col);
                     u.RadWaves.Add(new RadianceWave
                     {
                         Row = u.Row, Col = u.Col, Age = 0, MaxRadius = maxRadius,
@@ -2076,6 +2131,7 @@ namespace GeneGearSim.Canonical
                         double dmg = u.Damage;
                         if (e.MarkTimer > 0 && !e.Def.MarkImmune) dmg *= 1 + e.MarkAmount;
                         if (FactionHas("third") && e.MarkTimer > 0 && !e.Def.MarkImmune) dmg *= 1.2;
+                        Cue(BattleCueType.Beam, u.Id, u.CardId, e.Row, e.ColF, e.Id);
                         DamageEnemy(e, dmg);
                         if (e.Alive && !e.Def.MarkImmune)
                         {
@@ -2416,6 +2472,7 @@ namespace GeneGearSim.Canonical
                 DirRow = dr / dist, DirCol = dc / dist, MaxTravel = dist, Damage = damage,
                 SourceCard = u.CardId, SourceUnitId = u.Id
             });
+            Cue(BattleCueType.Launch, u.Id, u.CardId, u.Row, startCol, target.Id, Projectiles[Projectiles.Count - 1].Id);
             EmitSound(u.Def.Faction == "plant" ? "spore" : "shot");
         }
 
@@ -3355,6 +3412,8 @@ namespace GeneGearSim.Canonical
 
         private CanonicalUnit SelectAcidTarget(CanonicalEnemy e)
         {
+            // 先进入最右侧地砖，避免在地面战术的可选范围外停驻。
+            if (Campaign && e.ColF > Cols - .5) return null;
             var def = e.Def;
             CanonicalUnit best = null;
             int bestPriority = int.MaxValue;
@@ -3634,6 +3693,7 @@ namespace GeneGearSim.Canonical
                             hit.SlowFactor = Math.Max(hit.SlowFactor, 0.45);
                         }
                     }
+                    Cue(BattleCueType.Impact, p.SourceUnitId, p.SourceCard, hit.Row, hit.ColF, hit.Id, p.Id);
                     DamageEnemy(hit, damage);
                     continue;
                 }
@@ -3778,7 +3838,7 @@ namespace GeneGearSim.Canonical
             ClearedWave = (int)wave.Id;
             StatWavesCleared++;
             Energy += wave.Reward;
-            if (!Endless && WaveIndex >= GameData.Waves.Length - 1)
+            if (!Endless && WaveIndex >= TotalWaves - 1)
             {
                 Phase = SimPhase.Won;
                 EmitSound("win");
@@ -3791,6 +3851,12 @@ namespace GeneGearSim.Canonical
             PrepRemaining = 13;
             PrepDuration = 13;
             GrantParts(GameData.PartsPerWave);
+            if (Campaign)
+            {
+                CampaignSize(ClearedWave, Endless, Faction.Endless, out int rows, out int cols);
+                ExpandBoardTo(rows, cols);
+                return;
+            }
             int target = Endless ? EndlessBoardRowsForWave(ClearedWave) : BoardRowsForWave(WaveIndex);
             if (target > Rows) ExpandBoardTo(target);
         }
@@ -3922,68 +3988,79 @@ namespace GeneGearSim.Canonical
             foreach (var id in picks) if (AddModPart(id)) StatPartsCollected++;
         }
 
-        public bool ExpandBoardTo(int newSize)
+        public static void CampaignSize(int cleared, bool endless, bool mixed, out int rows, out int cols)
         {
-            if (newSize <= Rows) return false;
-            int offset = Math.Max(1, (newSize - Rows) / 2);
+            int increases = endless && cleared >= 7 ? Math.Min(9, 1 + (cleared - 7) / 10) : 0;
+            rows = endless ? 5 + 2 * ((increases + 1) / 2) : mixed ? 5 : Math.Min(5, 1 + 2 * cleared);
+            cols = 7 + 2 * (increases / 2);
+        }
+
+        public bool ExpandBoardTo(int newSize) => ExpandBoardTo(newSize, newSize);
+
+        public bool ExpandBoardTo(int newRows, int newCols)
+        {
+            if (newRows < Rows || newCols < Cols || (newRows == Rows && newCols == Cols)) return false;
+            int rowShift = (newRows - Rows) / 2, colShift = (newCols - Cols) / 2;
             var old = Cells;
             int oldRows = Rows, oldCols = Cols;
-            var next = new WebCell[newSize, newSize];
-            for (int r = 0; r < newSize; r++)
-                for (int c = 0; c < newSize; c++)
+            var next = new WebCell[newRows, newCols];
+            for (int r = 0; r < newRows; r++)
+                for (int c = 0; c < newCols; c++)
                     next[r, c] = new WebCell { Terrain = WebTerrain.Undefined };
             for (int r = 0; r < oldRows; r++)
                 for (int c = 0; c < oldCols; c++)
-                    next[r + offset, c + offset] = old[r, c];
-            for (int r = 0; r < newSize; r++)
-                for (int c = 0; c < newSize; c++)
+                    next[r + rowShift, c + colShift] = old[r, c];
+            for (int r = 0; r < newRows; r++)
+                for (int c = 0; c < newCols; c++)
                 {
-                    int or = r - offset, oc = c - offset;
+                    int or = r - rowShift, oc = c - colShift;
                     if (or >= 0 && or < oldRows && oc >= 0 && oc < oldCols) continue;
+                    if (Campaign && FactionHas("plant") && c < 2)
+                        next[r, c].Terrain = WebTerrain.Root;
                     int[] dr = { -1, 1, 0, 0 };
                     int[] dc = { 0, 0, -1, 1 };
                     for (int k = 0; k < 4; k++)
                     {
-                        int nr = r + dr[k] - offset, nc = c + dc[k] - offset;
+                        int nr = r + dr[k] - rowShift, nc = c + dc[k] - colShift;
                         if (nr < 0 || nr >= oldRows || nc < 0 || nc >= oldCols) continue;
                         if (old[nr, nc].Prion) next[r, c].Prion = true;
                     }
                 }
             Cells = next;
-            Rows = Cols = newSize;
+            Rows = newRows; Cols = newCols;
             foreach (var u in Units)
             {
-                u.Row += offset; u.Col += offset;
-                u.MoveFromRow += offset; u.MoveFromCol += offset;
+                u.Row += rowShift; u.Col += colShift;
+                u.MoveFromRow += rowShift; u.MoveFromCol += colShift;
                 for (int pi = 0; pi < u.MovePath.Count; pi++)
                 {
-                    var point = u.MovePath[pi]; point.Row += offset; point.Col += offset;
+                    var point = u.MovePath[pi]; point.Row += rowShift; point.Col += colShift;
                     u.MovePath[pi] = point;
                 }
-                foreach (var wave in u.RadWaves) { wave.Row += offset; wave.Col += offset; }
+                foreach (var wave in u.RadWaves) { wave.Row += rowShift; wave.Col += colShift; }
             }
             foreach (var e in Enemies)
             {
-                e.Row += offset; e.PosRow += offset; e.ColF += offset;
-                foreach (var h in e.History) h.Row += offset;
+                e.Row += rowShift; e.PosRow += rowShift; e.ColF += colShift;
+                foreach (var h in e.History) { h.Row += rowShift; h.ColF += colShift; }
             }
-            foreach (var p in Projectiles) { p.Row += offset; p.RowF += offset; }
-            foreach (var mote in Motes) { mote.Row += offset; mote.ColF += offset; }
-            foreach (var entry in SpawnQueue) entry.Row += offset;
-            foreach (var corpse in Corpses) { corpse.Row += offset; corpse.Col += offset; }
-            foreach (var acid in AcidCells) { acid.Row += offset; acid.Col += offset; }
-            foreach (var lens in GravityLensFields) { lens.Row += offset; lens.Col += offset; }
-            foreach (var field in ObserverActivationFields) { field.Row += offset; field.Col += offset; }
+            foreach (var p in Projectiles) { p.Row += rowShift; p.RowF += rowShift; p.Col += colShift; }
+            foreach (var mote in Motes) { mote.Row += rowShift; mote.ColF += colShift; }
+            foreach (var entry in SpawnQueue) entry.Row += rowShift;
+            foreach (var corpse in Corpses) { corpse.Row += rowShift; corpse.Col += colShift; }
+            foreach (var acid in AcidCells) { acid.Row += rowShift; acid.Col += colShift; }
+            foreach (var lens in GravityLensFields) { lens.Row += rowShift; lens.Col += colShift; }
+            foreach (var field in ObserverActivationFields) { field.Row += rowShift; field.Col += colShift; }
             foreach (var shock in ShockFields)
             {
-                shock.Row += offset; shock.Col += offset;
+                shock.Row += rowShift; shock.Col += colShift;
                 for (int i = 0; i < shock.CellKeys.Count; i++)
                 {
                     int key = shock.CellKeys[i];
-                    shock.CellKeys[i] = (key / 100 + offset) * 100 + key % 100 + offset;
+                    shock.CellKeys[i] = (key / 100 + rowShift) * 100 + key % 100 + colShift;
                 }
             }
-            foreach (var grave in Graveyard) { grave.Row += offset; grave.Col += offset; }
+            foreach (var grave in Graveyard) { grave.Row += rowShift; grave.Col += colShift; }
             PrionTotal = 0;
             for (int r = 0; r < Rows; r++) for (int c = 0; c < Cols; c++) if (Cells[r, c].Prion) PrionTotal++;
             return true;

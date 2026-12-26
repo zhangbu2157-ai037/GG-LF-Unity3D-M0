@@ -13,12 +13,80 @@ namespace GeneGearView
         public int Id;
         public bool IsEnemy;
         public string Faction = "";
+        public string DefId = "";
         public Vector3 TargetPos;
         public Vector3 SmoothPos;
         public float FacingYaw;
-        public Pose Pose;
+        public RigPose Animation;
+        public float Scale = 1f;
+        private bool initialized;
+        private bool eating;
+        private double lastAbility;
         public float HpFrac = 1f;
+        public double Hp, MaxHp, Shield, Stability = 100, Cooldown;
+        public string DisplayName = "";
+        public bool Slowed, Stunned, Marked;
+        internal bool ShowingLabel;
+        // Only hovered models need a label. Keep combat state numeric for all others.
+        public string StatusText
+        {
+            get
+            {
+                string status = IsEnemy
+                    ? (Slowed ? "减速 " : "") + (Stunned ? "眩晕 " : "") + (Marked ? "标记 " : "")
+                    : (Shield > 1 ? "盾" + Shield.ToString("0") + " " : "")
+                        + (Stability < 100 ? "稳" + Stability.ToString("0") + " " : "");
+                return Cooldown > .05 ? status+"CD"+Cooldown.ToString("0.0") : status;
+            }
+        }
         public bool Seen;
+
+        internal void Animate(float dt, double hp, double shield, double cooldown, double ability,
+                              bool stunned, bool moving, float hpFrac, bool eatingNow = false)
+        {
+            var p = Animation;
+            float idleYaw = IsEnemy ? -90f : 90f;
+            if (!initialized)
+            {
+                initialized = true;
+                SmoothPos = TargetPos;
+                FacingYaw = idleYaw;
+                p = RigPose.Rest((Id * .618034f % 1f) * 5f);
+                p.Spawn = 0f;
+            }
+            else
+            {
+                p.AttackAge += dt;
+                p.HitAge += dt;
+                // 观测系无目标时每 0.2 秒重试。过滤这类重试，长冷却也只触发一次。
+                if (!stunned && ((cooldown > Cooldown && cooldown > .2) || ability > lastAbility ||
+                                 (eatingNow && !eating)))
+                    p.AttackAge = 0f;
+                if (hp < Hp || shield < Shield) p.HitAge = 0f;
+            }
+            lastAbility = ability;
+            eating = eatingNow;
+            Hp = hp; Shield = shield; Cooldown = cooldown;
+            HpFrac = hpFrac;
+            p.Stun = Mathf.MoveTowards(p.Stun, stunned ? 1f : 0f, dt * 10f);
+            p.Injury = Mathf.MoveTowards(p.Injury, Mathf.Clamp01(1f - hpFrac * 2f), dt * 4f);
+            p.Time += dt * (1f - p.Stun);
+            p.Spawn = Mathf.Min(1f, p.Spawn + dt / .26f);
+            Vector3 prev = SmoothPos;
+            SmoothPos = Vector3.Lerp(prev, TargetPos, 1f - Mathf.Exp(-13f * dt));
+            Vector3 delta = SmoothPos - prev;
+            float distance = delta.magnitude;
+            if (dt > 0f)
+            {
+                bool walking = !stunned && (IsEnemy || moving) && distance > dt * .035f;
+                p.Walking = Mathf.MoveTowards(p.Walking, walking ? 1f : 0f, dt * 8f);
+                if (walking)
+                    p.Stride = Mathf.Repeat(p.Stride + distance * (2f * Mathf.PI / .408f), 2f * Mathf.PI);
+                float yaw = walking && !IsEnemy ? Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg : idleYaw;
+                FacingYaw = Mathf.MoveTowardsAngle(FacingYaw, yaw, 620f * dt);
+            }
+            Animation = p;
+        }
     }
 
     public sealed class ViewState
@@ -26,7 +94,9 @@ namespace GeneGearView
         public readonly Dictionary<int, EntityViewState> Units = new Dictionary<int, EntityViewState>();
         public readonly Dictionary<int, EntityViewState> Enemies = new Dictionary<int, EntityViewState>();
 
-        // 格子坐标 -> 世界坐标：col 沿 +X（敌人从右向左推进），row 沿 +Z
+        private readonly List<int> removed = new List<int>();
+
+        // 格子坐标 -> 世界坐标：col 沿 +X（敌人从右向左推进），row 沿 -Z
         public static Vector3 CellToWorld(double row, double col, int rows, int cols)
         {
             return new Vector3((float)col - (cols - 1) * 0.5f, 0f, (rows - 1) * 0.5f - (float)row);
@@ -42,11 +112,19 @@ namespace GeneGearView
                 if (!u.Alive) continue;
                 var s = Get(Units, u.Id, false);
                 s.Faction = u.Def != null ? u.Def.Faction : sim.FactionId;
-                s.TargetPos = CellToWorld(u.Row, u.Col, sim.Rows, sim.Cols);
-                s.FacingYaw = 90f; // 面向 +X 迎敌
-                s.HpFrac = u.MaxHp > 0 ? Mathf.Clamp01((float)(u.Hp / u.MaxHp)) : 1f;
-                s.Pose = s.HpFrac < 0.5f ? Pose.Wounded
-                       : u.Cooldown > 0.6 ? Pose.Attack : Pose.Idle;
+                s.DefId = u.Def != null ? u.Def.Id : "";
+                bool moving = u.MoveDuration > 0;
+                var pos = moving ? CanonicalSimulation.MoveVisualPoint(u, (sim.Time - u.MoveStartTime) / u.MoveDuration)
+                                 : new MovePoint(u.Row, u.Col);
+                float half = (u.Size - 1) * .5f;
+                s.TargetPos = CellToWorld(pos.Row + half, pos.Col + half, sim.Rows, sim.Cols);
+                s.Scale = 1f + half * .55f;
+                s.MaxHp = u.MaxHp;
+                s.Stability = u.Stability;
+                s.Animate(dt, u.Hp, u.ShieldHp, u.Cooldown, u.Ability == "sym_weaver" ? u.VineCooldown : u.AbilityTimer,
+                          false, moving, u.MaxHp > 0 ? Mathf.Clamp01((float)(u.Hp / u.MaxHp)) : 1f);
+                s.DisplayName = u.Def != null ? u.Def.Name : "";
+
                 s.Seen = true;
             }
             foreach (var e in sim.Enemies)
@@ -54,15 +132,19 @@ namespace GeneGearView
                 if (!e.Alive) continue;
                 var s = Get(Enemies, e.Id, true);
                 s.Faction = "enemy";
+                s.DefId = e.Def != null ? e.Def.Id : "";
                 double row = e.PosRow > 0 ? e.PosRow : e.Row;
                 s.TargetPos = CellToWorld(row, e.ColF, sim.Rows, sim.Cols);
-                s.FacingYaw = -90f; // 面向 -X 推进
-                s.HpFrac = e.MaxHp > 0 ? Mathf.Clamp01((float)(e.Hp / e.MaxHp)) : 1f;
-                s.Pose = s.HpFrac < 0.5f ? Pose.Wounded
-                       : e.AttackCooldown > 0.6 ? Pose.Attack : Pose.Idle;
+                s.MaxHp = e.MaxHp;
+                double special = e.TypeId == "silencer" ? e.PsychicTimer : e.TypeId == "mod_forger" ? e.ForgeTimer : 0;
+                s.Animate(dt, e.Hp, 0, e.AttackCooldown, special, e.StunTimer > 0, true,
+                          e.MaxHp > 0 ? Mathf.Clamp01((float)(e.Hp / e.MaxHp)) : 1f, e.EatLeft >= 0);
+                s.DisplayName = e.Def != null ? e.Def.Name : "";
+                s.Slowed = e.SlowTimer > 0;
+                s.Stunned = e.StunTimer > 0;
+                s.Marked = e.MarkTimer > 0;
                 s.Seen = true;
             }
-            Smooth(Units, dt); Smooth(Enemies, dt);
             Prune(Units); Prune(Enemies);
         }
 
@@ -76,21 +158,11 @@ namespace GeneGearView
             }
             return s;
         }
-        private static void Smooth(Dictionary<int, EntityViewState> map, float dt)
+        private void Prune(Dictionary<int, EntityViewState> map)
         {
-            foreach (var kv in map)
-            {
-                var s = kv.Value;
-                if (s.SmoothPos == Vector3.zero && s.TargetPos != Vector3.zero) s.SmoothPos = s.TargetPos;
-                float k = 1f - Mathf.Exp(-10f * dt); // 帧率无关平滑
-                s.SmoothPos = Vector3.Lerp(s.SmoothPos, s.TargetPos, k);
-            }
-        }
-        private static void Prune(Dictionary<int, EntityViewState> map)
-        {
-            var dead = new List<int>();
-            foreach (var kv in map) if (!kv.Value.Seen) dead.Add(kv.Key);
-            foreach (var id in dead) map.Remove(id);
+            removed.Clear();
+            foreach (var kv in map) if (!kv.Value.Seen) removed.Add(kv.Key);
+            foreach (var id in removed) map.Remove(id);
         }
     }
 }

@@ -1,0 +1,6 @@
+{
+    "name": "GeneGear.RigTests",
+    "references": ["GeneGear.View", "GeneGear.Sim"],
+    "optionalUnityReferences": ["TestAssemblies"],
+    "autoReferenced": false
+}
