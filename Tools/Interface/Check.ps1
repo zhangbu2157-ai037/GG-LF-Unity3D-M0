@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Unity, [switch]$Preview)
+param([string]$Unity, [switch]$Preview, [switch]$Transition, [switch]$Field, [switch]$Heads)
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $stage = Join-Path $project ('Builds/RailQA-' + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -24,6 +24,9 @@ $job = Start-Process -WindowStyle Hidden -PassThru -FilePath $Unity -ArgumentLis
 $job.WaitForExit()
 if ($job.ExitCode) { throw "Build failed. Check $stage/Build.log" }
 $game = "$stage/Output/Game"
+if ($Transition) { [void](New-Item -ItemType File -Path "$game/Transition.flag") }
+if ($Heads) { [void](New-Item -ItemType File -Path "$game/Heads.flag") }
+if ($Field) { [void](New-Item -ItemType File -Path "$game/Field.flag") }
 if ($Preview) {
     [void](New-Item -ItemType File -Path "$game/Preview.flag")
 }
@@ -37,6 +40,25 @@ foreach ($size in '1024x768','1440x600','1280x720') {
     if (!(Select-String -Path "$stage/Verify.log" -Pattern "^CORNER $size .*clear=True")) { throw "Missing resize check for $size" }
 }
 $check.Line
+if ($Heads) {
+    if (!(Select-String -Path "$stage/Verify.log" -Pattern '^HEADS count=7 mask=127')) { throw 'Incomplete volley' }
+    $ffmpeg = Get-Command ffmpeg -ErrorAction Stop
+    & $ffmpeg.Source -loglevel error -f rawvideo -pixel_format rgb24 -video_size 1280x720 -framerate 60 -i "$game/Heads.rgb" -vf vflip -c:v libx264 -pix_fmt yuv420p -crf 15 -movflags +faststart "$stage/Heads.mp4"
+    if ($LASTEXITCODE) { throw 'Animation conversion failed' }
+    Write-Output "$stage/Heads.mp4"
+}
+if ($Field) {
+    if (!(Select-String -Path "$stage/Verify.log" -Pattern '^FIELD overlap=[1-9]')) { throw 'No overlapping waves' }
+    $ffmpeg = Get-Command ffmpeg -ErrorAction Stop
+    & $ffmpeg.Source -loglevel error -f rawvideo -pixel_format rgb24 -video_size 1280x720 -framerate 60 -i "$game/Field.rgb" -vf vflip -c:v libx264 -pix_fmt yuv420p -crf 15 -movflags +faststart "$stage/Field.mp4"
+    if ($LASTEXITCODE) { throw 'Field conversion failed' }
+    Write-Output "$stage/Field.mp4"
+}
+if ($Transition) {
+    $ffmpeg = Get-Command ffmpeg -ErrorAction Stop
+    & $ffmpeg.Source -loglevel error -f rawvideo -pixel_format rgb24 -video_size 1280x720 -framerate 60 -i "$game/Transition.rgb" -vf vflip -c:v libx264 -pix_fmt yuv420p -crf 16 -movflags +faststart "$stage/Transition.mp4"
+    if ($LASTEXITCODE) { throw 'Transition conversion failed' }
+}
 if ($Preview) {
     $ffmpeg = Get-Command ffmpeg -ErrorAction Stop
     & $ffmpeg.Source -loglevel error -f rawvideo -pixel_format rgb24 -video_size 1280x720 -framerate 20 -i "$game/Battle.rgb" -vf vflip -c:v libx264 -pix_fmt yuv420p -crf 17 -movflags +faststart "$stage/Preview.mp4"

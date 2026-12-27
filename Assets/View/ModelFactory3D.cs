@@ -85,23 +85,32 @@ namespace GeneGearView
             palette = null;
         }
 
-        public static ModelRig3D BuildRig(string defId, string faction, bool isEnemy)
+        public static ModelRig3D BuildRig(string defId, string faction, bool isEnemy, int heads = 2)
         {
             if (string.IsNullOrEmpty(defId)) defId = isEnemy ? "crawler" : "sprout";
             var mats = Materials(faction);
-            if (!rigCache.TryGetValue(defId, out var definition) || definition.Mesh == null)
-            {
-                var builder = CreateBuilder(defId);
-                Recipe(defId, builder);
-                definition = builder.Build(defId);
-                if (mats.Length == 1) MergePalette(definition.Mesh);
-                rigCache[defId] = definition;
-            }
+            heads = defId == "multi_shooter" ? Mathf.Clamp(heads,2,7) : 0;
+            var definition = Definition(defId, heads, mats.Length == 1);
             LastTriCount = definition.Triangles;
             var root = new GameObject((isEnemy ? "Enemy3D_" : "Unit3D_") + defId);
             var rig = root.AddComponent<ModelRig3D>();
-            rig.Initialize(definition, mats, isEnemy ? "enemy" : faction);
+            rig.Initialize(definition, mats, isEnemy ? "enemy" : faction, heads);
             return rig;
+        }
+
+        // Each head is its own skinned subtree, batched into a single shared mesh per head count.
+        internal static RigDefinition Definition(string id, int heads, bool palette)
+        {
+            string key = heads == 0 ? id : id + "_" + heads;
+            if (!rigCache.TryGetValue(key, out var definition) || definition.Mesh == null)
+            {
+                var builder = CreateBuilder(id);
+                Recipe(id, builder, heads);
+                definition = builder.Build(id);
+                if (palette) MergePalette(definition.Mesh);
+                rigCache[key] = definition;
+            }
+            return definition;
         }
 
         private static void MergePalette(Mesh mesh)
@@ -149,7 +158,7 @@ namespace GeneGearView
             var p = RigPose.Rest(time);
             if (pose == Pose.Attack) p.AttackAge = .085f;
             if (pose == Pose.Wounded) { p.HitAge = .055f; p.Injury = 1f; }
-            rig.Sample(p);
+            rig.Sample(p, pose == Pose.Attack && rig.HeadCount > 0 ? 0 : -1);
         }
 
         // ---------- 通用曲面部件 ----------
@@ -284,7 +293,42 @@ namespace GeneGearView
         }
 
         // ---------- 每单位配方（剪影独一无二） ----------
-        private static void Recipe(string id, RigBuilder rig)
+        // Stagger depth as well as height so all seven buds remain visible from the battle camera.
+        // Fixed attachment positions keep surviving necks in place when a neighbour is lost.
+        static readonly Vector3[] BudPositions = {
+            new Vector3(-.18f,.98f, .20f), new Vector3(.18f,.94f, .20f),
+            new Vector3(0,1.01f,-.08f),
+            new Vector3(-.18f,1.06f,-.36f), new Vector3(.18f,1.01f,-.36f),
+            new Vector3(.36f,.89f,-.08f), new Vector3(-.36f,1.10f,-.08f)
+        };
+
+        static void ShooterHead(RigBuilder rig, int index)
+        {
+            var b = rig.Mesh;
+            var root = new Vector3(0,.43f,0);
+            var bud = BudPositions[index];
+            var tilt = new Vector3(58f,bud.x * 32f,0);
+            var forward = Quaternion.Euler(tilt) * Vector3.up;
+            var tip = bud + forward * .225f;
+            int neck = rig.Add("Neck_" + index, JointMotion.Branch, root, phase:index);
+            var bend = Vector3.Lerp(root,bud,.55f) - Vector3.forward*.14f;
+            b.Tube(new[] { root, (9*root+6*bend+bud)/16, (root+2*bend+bud)*.25f,
+                           (root+6*bend+9*bud)/16, bud },
+                   .043f,.031f,Deep, Matrix4x4.identity,7);
+            int head = rig.Add("Bud_" + index, JointMotion.Bud, bud, neck, index);
+            b.Lathe(Prof(.032f,-.075f,.075f,-.04f,.096f,.01f),Deep,M.TRS(bud,tilt,Vector3.one),10);
+            b.Lathe(Prof(.038f,-.05f,.104f,.016f,.116f,.09f,.081f,.17f,.062f,.221f),
+                    Main,M.TRS(bud,tilt,Vector3.one),12);
+            // Small paired sepals travel with this bud, independently of the neighbouring stalks.
+            for (int side = -1; side <= 1; side += 2)
+                b.Blade(.145f,.047f,.035f,Main,
+                    M.TRS(bud-forward*.028f,new Vector3(-48f,tilt.y+side*53f,0),Vector3.one),4);
+            b.Ring(.063f,.016f,Light,M.TRS(tip,tilt,Vector3.one),12,5);
+            rig.Add("Spore_" + index, JointMotion.Spore, tip, head, index, forward);
+            Eye(b,tip,.053f);
+        }
+
+        private static void Recipe(string id, RigBuilder rig, int heads)
         {
             var b = rig.Mesh;
             switch (id)
@@ -384,17 +428,12 @@ namespace GeneGearView
                     Roots(b, 6, 0.42f, 0.05f);
                     rig.Bind(RigBuilder.Body, .08f, .46f);
                     Trunk(b, 0.5f, 0.14f);
-                    for (int i = 0; i < 5; i++)
-                    {
-                        float a = (i - 2) * 0.55f;
-                        var top = new Vector3(Mathf.Sin(a) * 0.42f, 0.95f - Mathf.Abs(i - 2) * 0.09f, 0.12f);
-                        rig.Add("Bud_" + i, JointMotion.Branch, new Vector3(0, .45f, 0), phase: i);
-                        b.Tube(new[] { new Vector3(0, 0.45f, 0), top * 0.6f + Vector3.up * 0.25f, top },
-                               0.045f, 0.035f, Deep, Matrix4x4.identity, 7);
-                        b.Lathe(Prof(0.1f, 0f, 0.13f, 0.14f, 0.06f, 0.3f), Main,
-                                M.TRS(top, new Vector3(45, (i - 2) * 18f, 0), Vector3.one), 12);
-                        Eye(b, top + Quaternion.Euler(45, (i - 2) * 18f, 0) * Vector3.up * .3f, .052f);
-                    }
+                    rig.Bind(RigBuilder.Body);
+                    b.Blob(.155f,.08f,11,Main,M.TRS(Vector3.up*.42f,Vector3.zero,new Vector3(1,.7f,1)),6,10);
+                    for (int leaf=0; leaf<6; leaf++)
+                        b.Blade(.37f,.14f,.115f,Main,
+                            M.TRS(Vector3.up*.32f,new Vector3(53f,leaf*60f,0),Vector3.one));
+                    for (int i = 0; i < heads; i++) ShooterHead(rig,i);
                     break;
                 case "spore_reclaimer":
                     Legs(rig, 6, 0.4f, 0.3f, Deep);

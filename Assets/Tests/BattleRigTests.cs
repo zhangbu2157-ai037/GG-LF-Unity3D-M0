@@ -542,6 +542,220 @@ namespace GeneGearTests
             }
         }
 
+        [TestCaseSource(nameof(Models))]
+        public void IdleIsSlowAndContinuousAcrossAllBones(string id)
+        {
+            var card = GameData.Card(id);
+            var rig = ModelFactory3D.BuildRig(id,card?.Faction ?? "enemy",card == null);
+            try
+            {
+                var bones = rig.GetComponent<SkinnedMeshRenderer>().bones;
+                var rotations = new Quaternion[bones.Length];
+                var positions = new Vector3[bones.Length];
+                var scales = new Vector3[bones.Length];
+                for (int frame=0;frame<=540;frame++)
+                {
+                    rig.Sample(RigPose.Rest(frame/60f));
+                    for (int i=0;i<bones.Length;i++)
+                    {
+                        var bone = bones[i];
+                        if (frame>0 && (Quaternion.Angle(rotations[i],bone.localRotation) > .40f ||
+                            Vector3.Distance(positions[i],bone.localPosition) > .001f ||
+                            Vector3.Distance(scales[i],bone.localScale) > .004f))
+                            Assert.Fail($"{id}/{bone.name} idle discontinuity at frame {frame}");
+                        rotations[i] = bone.localRotation;
+                        positions[i] = bone.localPosition;
+                        scales[i] = bone.localScale;
+                    }
+                }
+                var hit = RigPose.Rest(9);
+                hit.HitAge = .045f;
+                rig.Sample(hit);
+                Assert.Greater(Quaternion.Angle(rotations[1],bones[1].localRotation),1f);
+                hit.HitAge = .4f;
+                rig.Sample(hit);
+                Assert.AreEqual(rotations[1],bones[1].localRotation);
+            }
+            finally { Object.DestroyImmediate(rig.gameObject); }
+        }
+
+        [Test]
+        public void PassiveTimersAndUpkeepNeverStartAnAttackOrFlinch()
+        {
+            foreach (var card in GameData.Cards.Values)
+            {
+                if (card.Kind != "unit") continue;
+                var sim = CanonicalSimulation.CreateSandbox(card.Id);
+                var u = sim.SandboxUnit;
+                var view = new ViewState();
+                view.Sync(sim,.3f);
+                for (int tick=0;tick<150;tick++)
+                {
+                    sim.StepSandbox(.05);
+                    view.Sync(sim,.05f);
+                    var pose = view.Units[u.Id].Animation;
+                    Assert.Greater(pose.AttackAge,1f,card.Id);
+                    Assert.Greater(pose.HitAge,1f,card.Id);
+                }
+            }
+        }
+
+        static CanonicalSimulation MakeShooter(int neighbours)
+        {
+            var sim = CanonicalSimulation.CreateSandbox("multi_shooter");
+            for (int i=0;i<neighbours;i++)
+            {
+                var friend = CanonicalSimulation.CreateSandbox("sym_rooter").SandboxUnit;
+                int slot = i<4 ? i : i+1;
+                friend.Id = sim.NextEntityId++;
+                friend.Row = 1+slot/3;
+                friend.Col = 1+slot%3;
+                sim.Units.Add(friend);
+            }
+            sim.StepSandbox(.05);
+            return sim;
+        }
+
+        [Test]
+        public void HeadSubtreesFollowAllSynergyLevelsAndSurviveShrinkAndRegrowth()
+        {
+            var sim = MakeShooter(8);
+            var board = new GameObject("HeadsTest").AddComponent<BoardView3D>();
+            var original = Camera.main;
+            try
+            {
+                board.Init(sim);
+                var counts = new[] {2,3,3,4,4,5,5,6,7};
+                Transform first = null;
+                var friends = sim.Units.GetRange(1,8);
+                for (int step=0;step<=16;step++)
+                {
+                    int n = Mathf.Abs(8-step);
+                    if (step>0 && step<=8) sim.Units.Remove(friends[n]);
+                    if (step>8) sim.Units.Add(friends[n-1]);
+                    sim.StepSandbox(.05);
+                    board.Refresh(.35f);
+                    var rig = board.transform.Find("Unit3D_multi_shooter").GetComponent<ModelRig3D>();
+                    var skin = rig.GetComponent<SkinnedMeshRenderer>();
+                    Assert.AreEqual(n,sim.SandboxUnit.SynergyLevel);
+                    Assert.AreEqual(counts[n],rig.HeadCount);
+                    Assert.AreEqual(2+3*counts[n],skin.bones.Length);
+                    Assert.AreEqual(skin.bones.Length,skin.sharedMesh.bindposes.Length);
+                    for (int h=0;h<counts[n];h++)
+                    {
+                        var socket = System.Array.Find(skin.bones,b=>b.name=="Spore_"+h);
+                        Assert.AreEqual("Bud_"+h,socket.parent.name);
+                        Assert.AreEqual("Neck_"+h,socket.parent.parent.name);
+                        Assert.Less(Vector3.Distance(socket.position,rig.Emitter("multi_shooter",h)),.06f);
+                        if (h==0 && first==null) first = socket;
+                        if (h==0) Assert.AreSame(first,socket);
+                    }
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(board.gameObject);
+                if (!original && Camera.main) Object.DestroyImmediate(Camera.main.gameObject);
+            }
+        }
+
+        [TestCase(2)]
+        [TestCase(3)]
+        [TestCase(4)]
+        [TestCase(5)]
+        [TestCase(6)]
+        [TestCase(7)]
+        public void HeadsRestIndependentlyBelowTheirHealthBar(int count)
+        {
+            var rig = ModelFactory3D.BuildRig("multi_shooter","plant",false,count);
+            try
+            {
+                rig.transform.rotation = Quaternion.Euler(0,90,0);
+                var up = Quaternion.LookRotation(new Vector3(0,-1.15f,.95f))*Vector3.up;
+                var tips = new Vector3[count];
+                for (int frame=0;frame<=240;frame++)
+                {
+                    rig.Sample(RigPose.Rest(frame/30f));
+                    for (int h=0;h<count;h++)
+                    {
+                        var pos = rig.Emitter("multi_shooter",h);
+                        Assert.Greater(Vector3.Dot(rig.LabelOffset-pos,up),.12f);
+                        if (frame==0) tips[h] = pos;
+                        if (frame==60) Assert.Greater(Vector3.Distance(tips[h],pos),.001f);
+                    }
+                }
+            }
+            finally { Object.DestroyImmediate(rig.gameObject); }
+        }
+
+        [Test]
+        public void VolleyMovesOnlyTheHeadThatActuallyFired()
+        {
+            var sim = MakeShooter(8);
+            sim.SandboxUnit.Cooldown = 0;
+            sim.SpawnEnemyAt("crawler",2,4,5000).Speed = 0;
+            var board = new GameObject("VolleyTest").AddComponent<BoardView3D>();
+            var original = Camera.main;
+            var idle = ModelFactory3D.BuildRig("multi_shooter","plant",false,7);
+            try
+            {
+                board.Init(sim);
+                board.Refresh(.4f);
+                var rig = board.transform.Find("Unit3D_multi_shooter").GetComponent<ModelRig3D>();
+                var bones = rig.GetComponent<SkinnedMeshRenderer>().bones;
+                var comparison = idle.GetComponent<SkinnedMeshRenderer>().bones;
+                int fired = 0;
+                sim.Presented += cue => {
+                    if (cue.Type != BattleCueType.Launch || cue.Source != sim.SandboxUnit.Id) return;
+                    Assert.AreEqual(fired++,cue.Head);
+                };
+                for (int tick=0;tick<21;tick++)
+                {
+                    int before = fired;
+                    sim.StepSandbox(.05);
+                    board.Refresh(.05f);
+                    if (before==fired) continue;
+                    board.Refresh(.048f);
+                    idle.Sample(RigPose.Rest(rig.Current.Time));
+                    Assert.AreEqual(comparison[1].localRotation,bones[1].localRotation);
+                    int bud = 3+3*before;
+                    Assert.Greater(Quaternion.Angle(comparison[bud].localRotation,bones[bud].localRotation),10f);
+                    for (int i=bud+3;i<bones.Length;i+=3)
+                        Assert.AreEqual(comparison[i].localRotation,bones[i].localRotation);
+                    var muzzle = rig.Emitter("multi_shooter",before);
+                    board.Refresh(0);
+                    Assert.AreEqual(muzzle,rig.Emitter("multi_shooter",before));
+                }
+                Assert.AreEqual(7,fired);
+            }
+            finally
+            {
+                Object.DestroyImmediate(idle.gameObject);
+                Object.DestroyImmediate(board.gameObject);
+                if (!original && Camera.main) Object.DestroyImmediate(Camera.main.gameObject);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MidVolleyLossNeverFiresFromMissingHeadOrAtMissingTarget(bool targetLost)
+        {
+            var sim = MakeShooter(8);
+            sim.SandboxUnit.Cooldown = 0;
+            var target = sim.SpawnEnemyAt("crawler",2,4,5000);
+            target.Speed = 0;
+            var fired = new List<int>();
+            sim.Presented += cue => {
+                if (cue.Type==BattleCueType.Launch) fired.Add(cue.Head);
+            };
+            sim.StepSandbox(.05);
+            sim.Units.RemoveRange(1,8);
+            if (targetLost) target.Hp = 0;
+            for (int i=0;i<20;i++) sim.StepSandbox(.05);
+            Assert.AreEqual(2,sim.SandboxUnit.HeadCount);
+            CollectionAssert.AreEqual(targetLost ? new[]{0} : new[]{0,1,0,1,0,1,0},fired);
+        }
+
         [Test]
         public void PlantStalkReboundsAfterWindup()
         {
@@ -593,8 +807,8 @@ namespace GeneGearTests
                 var pose = RigPose.Rest(.9f);
                 rig.Sample(pose);
                 var idle = body.localPosition;
-                Assert.Greater(Mathf.Abs(idle.x),.02f);
-                Assert.Greater(Quaternion.Angle(Quaternion.identity,body.localRotation),3);
+                Assert.That(Mathf.Abs(idle.x),Is.InRange(.004f,.015f));
+                Assert.That(Quaternion.Angle(Quaternion.identity,body.localRotation),Is.InRange(.5f,2.5f));
                 pose.AttackAge = .07f;
                 rig.Sample(pose);
                 Assert.AreEqual(Quaternion.identity,body.localRotation);
@@ -614,12 +828,12 @@ namespace GeneGearTests
                 var b = System.Array.Find(bones,b => b.name == "Orbit_B");
                 var core = System.Array.Find(bones,b => b.name == "Core");
                 rig.Sample(RigPose.Rest(0));
-                Assert.Less(a.localScale.x,.85f);
-                Assert.Greater(core.localScale.x,1.2f);
+                Assert.That(a.localScale.x,Is.InRange(.94f,.99f));
+                Assert.That(core.localScale.x,Is.InRange(1.02f,1.06f));
                 var pose = RigPose.Rest(.43f);
                 rig.Sample(pose);
-                Assert.Greater(Mathf.DeltaAngle(0,a.localEulerAngles.y),10);
-                Assert.Less(Mathf.DeltaAngle(0,b.localEulerAngles.y),-10);
+                Assert.That(Mathf.DeltaAngle(0,a.localEulerAngles.y),Is.InRange(2f,9f));
+                Assert.That(Mathf.DeltaAngle(0,b.localEulerAngles.y),Is.InRange(-10f,-2f));
                 var q = a.rotation;
                 var p = core.position;
                 rig.Sample(pose);
@@ -663,16 +877,18 @@ namespace GeneGearTests
             u.Cooldown = 0;
             view.Sync(sim, .1f);
             u.Hp *= .2;
+            u.Signals.Hits++;
             u.Cooldown = .2;
             view.Sync(sim, .1f);
             var s = view.Units[u.Id];
             Assert.Greater(s.Animation.AttackAge, 1);
             Assert.AreEqual(0f, s.Animation.HitAge);
-            u.Cooldown = .45;
+            u.Cooldown = .04;
+            sim.SpawnEnemyAt("crawler",2,3,500);
+            sim.StepSandbox(.05);
             view.Sync(sim, .05f);
             Assert.AreEqual(0f, s.Animation.AttackAge);
             Assert.Greater(s.Animation.Injury, 0);
-            u.Cooldown = .4;
             view.Sync(sim, .05f);
             Assert.AreEqual(.05f, s.Animation.AttackAge);
             view.Sync(sim, 0);

@@ -77,7 +77,7 @@ public sealed partial class GameBootstrap
         foreach (bool dense in new[] {false,true})
         {
             battleStarted = false;
-            if (!NewGame(dense ? "chaos" : "human")) { Application.Quit(2); yield break; }
+            if (!NewGame(dense ? "chaos" : "human",endless:dense)) { Application.Quit(2); yield break; }
             if (dense) DenseSetup();
             battleStarted = !dense;
             for (int i=0; i<60; i++) { board.Refresh(.016f); yield return null; }

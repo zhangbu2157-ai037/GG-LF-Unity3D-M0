@@ -33,8 +33,31 @@ namespace GeneGearSim.Canonical
         public MovePoint(double row, double col) { Row = row; Col = col; }
     }
 
+    // Presentation only. Timer resets, upkeep and stat changes are not combat actions.
+    public struct CombatSignals
+    {
+        public int Attacks, Hits;
+    }
+
     public sealed class CanonicalUnit
     {
+        public CombatSignals Signals;
+        public int HeadCount
+        {
+            get
+            {
+                if (Ability != "sym_multi") return 0;
+                int n = Math.Max(0, Math.Min(8, SynergyLevel));
+                return 2 + (n + 1) / 2 + (n == 8 ? 1 : 0);
+            }
+        }
+
+        internal void FinishAttack(double delay)
+        {
+            Signals.Attacks++;
+            Cooldown = delay;
+        }
+
         public int Id;
         public string CardId = "";
         public CardDef Def;
@@ -78,6 +101,7 @@ namespace GeneGearSim.Canonical
 
     public sealed class CanonicalEnemy
     {
+        public CombatSignals Signals;
         public int Id;
         public string TypeId = "";
         public EnemyDef Def;
@@ -126,7 +150,7 @@ namespace GeneGearSim.Canonical
     public struct BattleCue
     {
         public BattleCueType Type;
-        public int Source, Target, Projectile;
+        public int Source, Target, Projectile, Head;
         public string Card;
         public double X, Z, FromX, FromZ;
         public bool EnemySource;
@@ -147,6 +171,7 @@ namespace GeneGearSim.Canonical
 
     public sealed class PendingShot
     {
+        public int Head;
         public CanonicalUnit Unit;
         public CanonicalEnemy Target;
         public double Delay;
@@ -197,6 +222,9 @@ namespace GeneGearSim.Canonical
 
     public sealed class RadianceWave
     {
+        public const double StartRadius = .5, Speed = 2, TickInterval = .25;
+        public static double TravelTime(double radius) => Math.Max(0,(radius-StartRadius)/Speed);
+        public double RadiusAt(double seconds) => Math.Min(MaxRadius,StartRadius + Speed*seconds);
         public double Row, Col, Age, MaxRadius, Duration, TickTimer, Damage;
         public int PrimaryId;
         public bool Done;
@@ -276,6 +304,7 @@ namespace GeneGearSim.Canonical
         public readonly string FactionId;
         public readonly FactionDef Faction;
         public readonly bool Endless;
+        readonly bool legacyMixed;
         public readonly bool Campaign;
         public int Rows, Cols;
         public WebCell[,] Cells;
@@ -312,11 +341,11 @@ namespace GeneGearSim.Canonical
         public event Action<BattleCue> Presented;
 
         private void Cue(BattleCueType type, int source, string card, double row, double col,
-                         int target = 0, int projectile = 0, CanonicalEnemy fromEnemy = null)
+                         int target = 0, int projectile = 0, CanonicalEnemy fromEnemy = null, int head = 0)
         {
             Presented?.Invoke(new BattleCue {
                 Type = type, Source = fromEnemy?.Id ?? source, Card = card, Target = target, Projectile = projectile,
-                EnemySource = fromEnemy != null,
+                EnemySource = fromEnemy != null, Head = head,
                 FromX = (fromEnemy?.ColF ?? col) - (Cols - 1) * .5,
                 FromZ = (Rows - 1) * .5 - (fromEnemy?.Row ?? row),
                 X = col - (Cols - 1) * .5, Z = (Rows - 1) * .5 - row
@@ -373,15 +402,16 @@ namespace GeneGearSim.Canonical
             }
         }
 
-        public CanonicalSimulation(string factionId, uint seed = 0x1A2B3C4D, int? initialRows = null, bool campaign = false, bool endlessMode = false)
+        public CanonicalSimulation(string factionId, uint seed = 0x1A2B3C4D, int? initialRows = null, bool campaign = false, bool endlessMode = false, bool legacyMixedCampaign = false)
         {
             Faction = GameData.Faction(factionId);
             if (Faction == null) throw new ArgumentException("unknown faction: " + factionId);
             FactionId = factionId;
             Campaign = campaign;
-            Endless = Faction.Endless && (!campaign || endlessMode);
+            Endless = campaign ? endlessMode : Faction.Endless;
+            legacyMixed = campaign && !Endless && Faction.Endless && legacyMixedCampaign;
             int size = initialRows ?? (Faction.StartRows > 0 ? (int)Faction.StartRows : 7);
-            Rows = campaign ? (Faction.Endless ? 5 : 1) : size;
+            Rows = campaign ? (Endless || legacyMixed ? 5 : 1) : size;
             Cols = campaign ? 7 : size;
             RngState = seed;
             Cells = CreateBoard(FactionId == "plant" || Faction.Endless ? 2 : 0);
@@ -437,7 +467,7 @@ namespace GeneGearSim.Canonical
         }
 
         public int ActiveWaveId { get { return WaveIndex + 1; } }
-        public int TotalWaves { get { return Campaign && !Faction.Endless ? 6 : GameData.Waves.Length; } }
+        public int TotalWaves => Campaign && !Endless && !legacyMixed ? 6 : GameData.Waves.Length;
 
         public int ELevel
         {
@@ -489,27 +519,30 @@ namespace GeneGearSim.Canonical
             return n;
         }
 
-        public string AvailabilityReason(CardDef def)
+        public string AvailabilityReason(CardDef def) => MissingRequirement(def,true);
+
+        string MissingRequirement(CardDef def, bool explain)
         {
             if (def == null) return "卡牌数据损坏";
             if (def.Condition == "sym_core" && UnitCount("sym_core") == 0)
                 return "需要先建造【光合聚能器】";
             if (def.Condition == "obs_gravity" && ActiveUnitCountWith("obs_gravity") == 0)
                 return "需要先建造【引力控制器】";
-            var missing = new List<string>();
+            List<string> missing = null;
             foreach (var req in def.Requires)
                 if (UnitCount(req) == 0)
                 {
+                    if (!explain) return req;
+                    if (missing == null) missing = new List<string>();
                     var reqDef = GameData.Card(req);
                     missing.Add("【" + (reqDef != null ? reqDef.Name : req) + "】");
                 }
-            return missing.Count == 0 ? "" : "需要先建造 " + string.Join(" + ", missing);
+            return missing == null ? "" : "需要先建造 " + string.Join(" + ", missing);
         }
 
         public bool IsCardAvailable(string cardId)
         {
-            var def = GameData.Card(cardId);
-            return def != null && AvailabilityReason(def) == "";
+            return MissingRequirement(GameData.Card(cardId),false) == "";
         }
 
         // JS Math.round is floor(x + 0.5) for non-negative prices.
@@ -1398,6 +1431,7 @@ namespace GeneGearSim.Canonical
                     double each = moved / helpers.Count;
                     foreach (var h in helpers)
                     {
+                        h.Signals.Hits++;
                         double left = AbsorbUnitShield(h, each);
                         if (ActiveUnitCountWith("chaos_curvature_collector") > 0)
                             left = Math.Min(left, Math.Max(1, h.Hp * .5));
@@ -1408,6 +1442,7 @@ namespace GeneGearSim.Canonical
                     damage -= moved;
                 }
             }
+            if (damage > 0) unit.Signals.Hits++;
             damage = AbsorbUnitShield(unit, damage);
             if (ActiveUnitCountWith("chaos_curvature_collector") > 0)
                 damage = Math.Min(damage, Math.Max(1, unit.Hp * 0.5));
@@ -1457,6 +1492,7 @@ namespace GeneGearSim.Canonical
             if (ActiveUnitCountWith("chaos_singularity_device") > 0) amount *= 1.5;
             if (IsSandbox) SandboxDamageDealt += amount;
             currentReport?.Outgoing(source,amount,enemy.Hp);
+            enemy.Signals.Hits++;
             enemy.Hp -= amount;
         }
 
@@ -2026,7 +2062,7 @@ namespace GeneGearSim.Canonical
                             }
                         }
                     }
-                    u.Cooldown = AttackDelay(u);
+                    u.FinishAttack(AttackDelay(u));
                 }
                 else if (u.Ability == "sym_multi")
                 {
@@ -2063,7 +2099,7 @@ namespace GeneGearSim.Canonical
                     DamageEnemy(best, dmg, u.CardId);
                     if (u.SynergyLevel >= 8 && best.Hp <= 0)
                         u.Hp = Math.Min(u.MaxHp, u.Hp + best.MaxHp * (u.Def.KillHealRatio > 0 ? u.Def.KillHealRatio : 0.5));
-                    u.Cooldown = AttackDelay(u);
+                    u.FinishAttack(AttackDelay(u));
                 }
                 else if (u.Ability == "ark_rad")
                 {
@@ -2086,15 +2122,15 @@ namespace GeneGearSim.Canonical
                     if (FactionHas("plant") && !Cells[u.Row, u.Col].Prion) damage *= 1.2;
                     if (FactionHas("human") && IsPinned(target)) damage *= 1.35;
                     if (FactionHas("third") && target.MarkTimer > 0 && !target.Def.MarkImmune) damage *= 1.2;
-                    double maxRadius = Math.Max(.5, u.Range);
+                    double maxRadius = Math.Max(RadianceWave.StartRadius, u.Range);
                     Cue(BattleCueType.Pulse, u.Id, u.CardId, u.Row, u.Col);
                     u.RadWaves.Add(new RadianceWave
                     {
                         Row = u.Row, Col = u.Col, Age = 0, MaxRadius = maxRadius,
-                        Duration = Math.Max(0, (maxRadius - .5) / 2), TickTimer = .25,
+                        Duration = RadianceWave.TravelTime(maxRadius), TickTimer = RadianceWave.TickInterval,
                         Damage = damage, PrimaryId = target.Id
                     });
-                    u.Cooldown = AttackDelay(u);
+                    u.FinishAttack(AttackDelay(u));
                 }
                 else if (u.Ability == "ark_shieldman")
                 {
@@ -2118,7 +2154,7 @@ namespace GeneGearSim.Canonical
                         ally.ShieldMax = Math.Max(ally.ShieldMax, ally.ShieldHp);
                         granted = true;
                     }
-                    if (granted) { u.Cooldown = AttackDelay(u); EmitSound("shield"); }
+                    if (granted) { u.FinishAttack(AttackDelay(u)); EmitSound("shield"); }
                 }
                 else if (u.Ability == "ark_arc")
                 {
@@ -2164,7 +2200,7 @@ namespace GeneGearSim.Canonical
                         }
                         current = next;
                     }
-                    u.Cooldown = AttackDelay(u);
+                    u.FinishAttack(AttackDelay(u));
                 }
                 else if (u.Ability == "obs_ranger")
                 {
@@ -2173,7 +2209,7 @@ namespace GeneGearSim.Canonical
                     var targets = ObsTargets(u, u.ObsSpace, 0, true);
                     if (targets.Count == 0) { u.Cooldown = 0.2; continue; }
                     EmitSound("beam");
-                    u.Cooldown = ObsAttackDelay(u, true, 1);
+                    u.FinishAttack(ObsAttackDelay(u, true, 1));
                     int limit = 1 + (u.ObsScatter ? (int)(u.Def.ScatterTargets > 0 ? u.Def.ScatterTargets : 2) : 0);
                     for (int t = 0; t < limit && t < targets.Count; t++)
                     {
@@ -2198,7 +2234,7 @@ namespace GeneGearSim.Canonical
                     var targets = ObsTargets(u, false, u.ObsSpace ? 1 : 0, u.ObsScatter);
                     if (targets.Count == 0) { u.Cooldown = 0.2; continue; }
                     EmitSound("beam");
-                    u.Cooldown = ObsAttackDelay(u, false, 1);
+                    u.FinishAttack(ObsAttackDelay(u, false, 1));
                     foreach (var e in targets)
                     {
                         if (!e.Alive) continue;
@@ -2223,13 +2259,13 @@ namespace GeneGearSim.Canonical
                     {
                         if (TryReviveFromGraveyard(u, u.ObsHigh))
                         {
-                            u.Cooldown = ObsAttackDelay(u, true, 0.5);
+                            u.FinishAttack(ObsAttackDelay(u, true, 0.5));
                             EmitSound("chrono");
                         }
                         continue;
                     }
                     EmitSound("chrono");
-                    u.Cooldown = ObsAttackDelay(u, true, 0.5);
+                    u.FinishAttack(ObsAttackDelay(u, true, 0.5));
                     foreach (var e in targets)
                     {
                         if (!e.Alive) continue;
@@ -2247,7 +2283,7 @@ namespace GeneGearSim.Canonical
                     {
                         EmitSound("chrono");
                         foreach (var e in victims) if (e.Alive) DamageEnemy(e, 1, u.CardId);
-                        u.Cooldown = ObsAttackDelay(u, false, 0.4);
+                        u.FinishAttack(ObsAttackDelay(u, false, 0.4));
                     }
                     else if (victims.Count == 0) u.Cooldown = 0.2;
                     if (u.ObsHigh)
@@ -2293,7 +2329,7 @@ namespace GeneGearSim.Canonical
                 wave.Age = Math.Min(wave.Duration, wave.Age + step);
                 while (wave.TickTimer <= wave.Age + 1e-9)
                 {
-                    double tickRadius = Math.Min(wave.MaxRadius, .5 + 2 * wave.TickTimer);
+                    double tickRadius = wave.RadiusAt(wave.TickTimer);
                     foreach (var e in Enemies)
                     {
                         if (!e.Alive || wave.Hit.Contains(e.Id)) continue;
@@ -2307,7 +2343,7 @@ namespace GeneGearSim.Canonical
                             e.SlowFactor = Math.Max(e.SlowFactor, .45);
                         }
                     }
-                    wave.TickTimer += .25;
+                    wave.TickTimer += RadianceWave.TickInterval;
                 }
                 if (wave.Age >= wave.Duration - 1e-9) wave.Done = true;
             }
@@ -2510,7 +2546,7 @@ namespace GeneGearSim.Canonical
             return best;
         }
 
-        private void FireProjectile(CanonicalUnit u, CanonicalEnemy target, double damage)
+        private void FireProjectile(CanonicalUnit u, CanonicalEnemy target, double damage, int head = 0)
         {
             double startCol = u.Col;
             double dr = target.Row - u.Row;
@@ -2523,14 +2559,13 @@ namespace GeneGearSim.Canonical
                 DirRow = dr / dist, DirCol = dc / dist, MaxTravel = dist, Damage = damage,
                 SourceCard = u.CardId, SourceUnitId = u.Id
             });
-            Cue(BattleCueType.Launch, u.Id, u.CardId, u.Row, startCol, target.Id, Projectiles[Projectiles.Count - 1].Id);
+            Cue(BattleCueType.Launch, u.Id, u.CardId, u.Row, startCol, target.Id, Projectiles[Projectiles.Count - 1].Id, head:head);
             EmitSound(u.Def.Faction == "plant" ? "spore" : "shot");
         }
 
         private bool QueueMultiVolley(CanonicalUnit u, WebCell cell)
         {
-            int n = Math.Max(0, Math.Min(8, u.SynergyLevel));
-            int heads = 2 + (int)Math.Round(n / 2.0, MidpointRounding.AwayFromZero) + (n == 8 ? 1 : 0);
+            int heads = u.HeadCount;
             var candidates = MultiShooterCandidates(u);
             if (candidates.Count == 0) return false;
             var assignments = new List<CanonicalEnemy>();
@@ -2555,7 +2590,7 @@ namespace GeneGearSim.Canonical
             double dmg = u.Damage;
             if (!cell.Prion && FactionHas("plant")) dmg *= 1.2;
             for (int i = 0; i < assignments.Count; i++)
-                PendingShots.Add(new PendingShot { Unit = u, Target = assignments[i], Delay = 0.15 * i, Damage = dmg });
+                PendingShots.Add(new PendingShot { Head = i, Unit = u, Target = assignments[i], Delay = 0.15 * i, Damage = dmg });
             EmitSound("spore");
             return true;
         }
@@ -2596,7 +2631,11 @@ namespace GeneGearSim.Canonical
                     var candidates = MultiShooterCandidates(shot.Unit);
                     shot.Target = candidates.Count > 0 ? candidates[0] : null;
                 }
-                if (shot.Target != null) FireProjectile(shot.Unit, shot.Target, shot.Damage);
+                if (shot.Target == null) continue;
+                // A neighbour can die mid-volley. Keep queued damage and use a surviving muzzle.
+                shot.Unit.Signals.Attacks++;
+                int head = shot.Head % Math.Max(1, shot.Unit.HeadCount);
+                FireProjectile(shot.Unit, shot.Target, shot.Damage, head);
             }
             PendingShots.Clear(); PendingShots.AddRange(keep);
         }
@@ -2655,6 +2694,7 @@ namespace GeneGearSim.Canonical
                 if (e.Def.Siege > 0 && blocker.MaxHp >= 350) damage *= e.Def.Siege;
                 if (e.BlockedTime > 12) damage *= Math.Min(4, 1 + (e.BlockedTime - 12) * 0.09);
                 if (HasMod(blocker, "photoskin")) damage *= 1.35;
+                e.Signals.Attacks++;
                 DamageUnit(blocker, damage, e.TypeId);
                 e.AttackCooldown = e.Interval;
             }
@@ -3063,6 +3103,7 @@ namespace GeneGearSim.Canonical
                     {
                         string modId = pool[Math.Min(pool.Count - 1, (int)(NextRand() * pool.Count))];
                         e.Inherited.Add(modId);
+                        e.Signals.Attacks++;
                         e.ForgedMods.Add(modId);
                         ApplyInheritedMod(e, modId);
                         chosen.Life = 0;
@@ -3096,6 +3137,7 @@ namespace GeneGearSim.Canonical
             string forged = modPool[Math.Min(modPool.Count - 1, (int)(NextRand() * modPool.Count))];
             target.Inherited.Add(forged);
             ApplyInheritedMod(target, forged);
+            e.Signals.Attacks++;
             target.ForgedBirth = true;
             EmitSound("inherit");
             StatInherited++;
@@ -3274,6 +3316,7 @@ namespace GeneGearSim.Canonical
                             double rangedDamage = e.Damage * ratio;
                             if (e.WeakenTimer > 0) rangedDamage *= 0.7;
                             Cue(BattleCueType.Acid,0,e.TypeId,rangedTarget.Row,rangedTarget.Col,rangedTarget.Id,fromEnemy:e);
+                            e.Signals.Attacks++;
                             DamageUnit(rangedTarget, rangedDamage, e.TypeId);
                             AcidCells.Add(new AcidCell
                             {
@@ -3407,6 +3450,7 @@ namespace GeneGearSim.Canonical
                     {
                         if (!u.Alive || u.ImmuneReality || u.Row != e.Row) continue;
                         if (u.Ability == "sym_trap" && u.SynergyLevel == 0) continue;
+                        e.Signals.Attacks++;
                         DamageUnit(u, raw, e.TypeId, true);
                     }
                 }
@@ -3423,6 +3467,7 @@ namespace GeneGearSim.Canonical
                         if (target != null && target.Alive && !target.ImmuneReality)
                         {
                             double dmg = Math.Round(target.MaxHp * (def.ExecuteDamage > 0 ? def.ExecuteDamage : 1.0));
+                            e.Signals.Attacks++;
                             DamageUnit(target, dmg, e.TypeId, true);
                         }
                         e.ExecuteTimer = def.ExecuteInterval;
@@ -3587,6 +3632,7 @@ namespace GeneGearSim.Canonical
                 e.VineAttackTimer -= step;
                 if (e.VineAttackTimer > 1e-9) continue;
                 double before = e.Hp;
+                nearest.Signals.Attacks++;
                 DamageEnemy(e, nearest.Damage, nearest.CardId);
                 double dealt = Math.Min(nearest.Damage, Math.Max(0, before));
                 if (dealt > 0 && spring[rid] < cap[rid])
@@ -3660,6 +3706,8 @@ namespace GeneGearSim.Canonical
                             double t;
                             if (PointSegmentDistance(e.Row, e.ColF, na.Row, na.Col,
                                 nb.Row, nb.Col, out t) > 0.38) continue;
+                            na.Signals.Attacks++;
+                            nb.Signals.Attacks++;
                             DamageEnemy(e, (na.Def.BeamDamage > 0 ? na.Def.BeamDamage : 10), na.CardId);
                         }
                     }
@@ -3675,7 +3723,11 @@ namespace GeneGearSim.Canonical
                     if (!e.Alive) continue;
                     if (Math.Abs(e.Row - ctrl.Row) > gr || Math.Abs(e.ColF - ctrl.Col) > gr) continue;
                     double ddr = e.Row - ctrl.Row, ddc = e.ColF - ctrl.Col;
-                    if (ddr * ddr + ddc * ddc <= sr * sr) DamageEnemy(e, e.MaxHp * ratio * step, ctrl.CardId);
+                    if (ddr * ddr + ddc * ddc <= sr * sr)
+                    {
+                        ctrl.Signals.Attacks++;
+                        DamageEnemy(e, e.MaxHp * ratio * step, ctrl.CardId);
+                    }
                 }
             }
             for (int i = GravityLensFields.Count - 1; i >= 0; i--)
@@ -3911,7 +3963,7 @@ namespace GeneGearSim.Canonical
             GrantParts(GameData.PartsPerWave);
             if (Campaign)
             {
-                CampaignSize(ClearedWave, Endless, Faction.Endless, out int rows, out int cols);
+                CampaignSize(ClearedWave, Endless, legacyMixed, out int rows, out int cols);
                 ExpandBoardTo(rows, cols);
                 return;
             }

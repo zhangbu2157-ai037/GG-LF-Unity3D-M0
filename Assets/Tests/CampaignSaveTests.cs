@@ -103,6 +103,127 @@ namespace GeneGearTests
         }
 
         [Test]
+        public void OldMixedRunRetainsTenWaveLayoutAcrossSubsequentSaves()
+        {
+            var json = "{\"version\":2,\"rules\":\"1-"+CampaignRun.DataHash+
+                "\",\"faction\":\"chaos\",\"seed\":42,\"ticks\":12,\"commands\":[]}";
+            var run = JsonUtility.FromJson<CampaignRun>(json);
+            Assert.IsTrue(run.Restore("chaos",false));
+            Assert.AreEqual(10,run.Sim.TotalWaves);
+            Assert.AreEqual(5,run.Sim.Rows);
+            Assert.IsTrue(Open(1,"chaos").Save(run));
+            Assert.IsTrue(Open(1,"chaos").TryResume(out var loaded,out _));
+            Assert.AreEqual(10,loaded.Sim.TotalWaves);
+            Assert.AreEqual(5,loaded.Sim.Rows);
+        }
+
+        [TestCase("plant")]
+        [TestCase("human")]
+        [TestCase("third")]
+        [TestCase("chaos")]
+        public void EachProtocolStartsWithSixThenPersistsIndependentEndlessBoundaries(string id)
+        {
+            string key = CampaignSave.Mode(id,true);
+            var first = Open(1,id);
+            var survival = Open(1,key);
+            var run = new CampaignRun(id,false,42);
+            Assert.AreEqual(6,run.Sim.TotalWaves);
+            Assert.AreEqual(1,run.Sim.Rows);
+            Assert.IsFalse(CampaignSave.NextEndless(first,survival));
+            Assert.IsTrue(first.Save(run));
+            Assert.IsFalse(CampaignSave.NextEndless(Open(1,id),survival));
+            for (int i=1;i<6;i++)
+            {
+                FinishEmptyWave(run);
+                Assert.AreEqual(Math.Min(1+i*2,5),run.Sim.Rows);
+            }
+            Assert.IsTrue(run.Issue(CampaignRun.Action.EarlyStart));
+            run.Sim.SpawnQueue.Clear();
+            run.Step();
+            Assert.AreEqual(SimPhase.Won,run.Sim.Phase);
+            Assert.IsTrue(first.Settle(run,"six"));
+            Assert.IsTrue(CampaignSave.NextEndless(Open(1,id),survival));
+            var more = new CampaignRun(id,true,49);
+            Assert.IsTrue(more.Sim.Endless);
+            Assert.AreEqual(5,more.Sim.Rows);
+            for (int i=0;i<17;i++) FinishEmptyWave(more);
+            Assert.IsTrue(survival.Save(more));
+            Assert.IsTrue(Open(1,key).TryResume(out var copy,out _));
+            Assert.AreEqual(id,copy.Sim.FactionId);
+            Assert.AreEqual(18,copy.Sim.ActiveWaveId);
+            Assert.AreEqual(7,copy.Sim.Rows);
+            Assert.AreEqual(9,copy.Sim.Cols);
+            Assert.AreEqual(more.Sim.Cards.Count,copy.Sim.Cards.Count);
+            Assert.IsTrue(CampaignSave.Qualified(Open(2,id),Open(1,key)));
+            Assert.IsFalse(CampaignSave.NextEndless(Open(2,id),Open(2,key)));
+            FinishEmptyWave(copy);
+            FinishEmptyWave(more);
+            Assert.AreEqual(more.checkpoint,copy.checkpoint);
+        }
+
+        [Test]
+        public void LossAndExplicitRestartAdvanceButResumingDoesNot()
+        {
+            var first = Open();
+            var survival = Open(1,"plant-endless");
+            var run = Example();
+            Assert.IsTrue(first.Save(run));
+            Assert.IsTrue(first.TryResume(out var restored,out _));
+            Assert.IsFalse(CampaignSave.NextEndless(first,survival));
+            Assert.IsTrue(survival.Restart(new CampaignRun("plant",true,42)));
+            Assert.IsTrue(CampaignSave.NextEndless(first,survival));
+            restored.Sim.Phase = SimPhase.Lost;
+            Assert.IsTrue(first.Settle(restored,"loss"));
+            Assert.IsTrue(CampaignSave.NextEndless(first,Open(2,"plant-endless")));
+        }
+
+        [Test]
+        public void SquadOrdersDistributeAndReplayAtOneTick()
+        {
+            var run = new CampaignRun("human",true,42);
+            var s = run.Sim;
+            s.Energy = 3000;
+            Assert.IsTrue(run.Issue(CampaignRun.Action.Deploy,0,0,card:"ark_oil"),s.LastError);
+            Assert.IsTrue(run.Issue(CampaignRun.Action.Deploy,1,1,card:"ark_infantry"),s.LastError);
+            s.Slot("ark_infantry").Cooldown = 0;
+            Assert.IsTrue(run.Issue(CampaignRun.Action.Deploy,2,1,card:"ark_infantry"),s.LastError);
+            FinishEmptyWave(run);
+            int[] ids = { s.Units[0].Id,s.Units[1].Id,s.Units[2].Id };
+            Assert.AreEqual(2,run.MoveSquad(ids,3,4));
+            Assert.AreEqual(2,run.commands.Count);
+            Assert.AreEqual(run.commands[0].tick,run.commands[1].tick);
+            Assert.AreEqual(3,run.commands[0].row);
+            Assert.AreEqual(4,run.commands[0].col);
+            Assert.IsFalse(run.commands[1].row == 3 && run.commands[1].col == 4);
+            Assert.AreEqual(0,run.MoveSquad(ids,2,6));
+            var copy = JsonUtility.FromJson<CampaignRun>(JsonUtility.ToJson(run));
+            Assert.IsTrue(copy.Restore("human",true));
+            Assert.AreEqual(s.Units[2].MoveDuration,copy.Sim.Units[2].MoveDuration);
+        }
+
+        [Test]
+        public void LegacyBoundaryResumesWithoutHeadIndex()
+        {
+            var run = new CampaignRun("chaos",true,42);
+            Assert.IsTrue(run.Issue(CampaignRun.Action.Deploy,0,0,card:"sym_amp"));
+            var unit = run.Sim.Units[0];
+            run.Sim.PendingShots.Add(new PendingShot { Unit=unit, Head=6, Delay=3, Damage=17.25 });
+            FinishEmptyWave(run);
+            // Reconstruct the previous wire format by dropping the index before delay and damage.
+            var bytes = Convert.FromBase64String(run.checkpoint);
+            int index = 12;
+            while (index+20 <= bytes.Length && (BitConverter.ToInt32(bytes,index) != 6 ||
+                BitConverter.ToDouble(bytes,index+12) != 17.25)) index++;
+            Assert.LessOrEqual(index+20,bytes.Length);
+            Array.Copy(bytes,index+4,bytes,index,bytes.Length-index-4);
+            bytes[0] = 1;
+            run.checkpoint = Convert.ToBase64String(bytes,0,bytes.Length-4);
+            Assert.IsTrue(run.Restore("chaos",true));
+            Assert.AreEqual(0,run.Sim.PendingShots[0].Head);
+            Assert.AreEqual(17.25,run.Sim.PendingShots[0].Damage);
+        }
+
+        [Test]
         public void BoundaryKeepsEffectsAndExpansionBeyondOriginalTickLimit()
         {
             var run = new CampaignRun("chaos",true,42);
@@ -115,7 +236,7 @@ namespace GeneGearTests
             u.MovePath.Add(new MovePoint(.3,1));
             u.RadWaves.Add(new RadianceWave { Duration=5, Damage=3, MaxRadius=3 });
             u.RadWaves[0].Hit.Add(25);
-            sim.PendingShots.Add(new PendingShot { Unit=u, Delay=3, Damage=7 });
+            sim.PendingShots.Add(new PendingShot { Unit=u, Delay=3, Damage=7, Head=5 });
             sim.Projectiles.Add(new CanonicalProjectile { Id=99, RowF=1, Col=1, DirCol=1, MaxTravel=5, Damage=7 });
             FinishEmptyWave(run);
             Assert.AreEqual(0,run.commands.Count);
@@ -129,6 +250,7 @@ namespace GeneGearTests
             Assert.AreEqual(11,restored.Cols);
             Assert.AreEqual(sim.Projectiles[0].Col,restored.Projectiles[0].Col);
             Assert.AreSame(restored.Units[1],restored.PendingShots[0].Unit);
+            Assert.AreEqual(5,restored.PendingShots[0].Head);
             Assert.AreEqual(.3,restored.Units[1].MovePath[0].Row);
             Assert.IsTrue(restored.Units[1].RadWaves[0].Hit.Contains(25));
             FinishEmptyWave(run);

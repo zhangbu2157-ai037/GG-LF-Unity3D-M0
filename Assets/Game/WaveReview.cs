@@ -95,7 +95,7 @@ public sealed partial class GameBootstrap
         if (!archiveOpen || selectedProfile != profileId) return;
         var save = Defender(profileId)[mode];
         if (save.Blocked || save.History.Count == 0) return;
-        historyMode = mode == "endless" ? "无尽防守" : GameData.Faction(mode).Name;
+        historyMode = GameData.Faction(CampaignSave.Protocol(mode)).Name + (CampaignSave.Infinite(mode) ? " · 无尽" : " · 战役");
         historySave = save;
         matches = save.History.Select(m => WaveReport.Unpack(m.waves)).ToArray();
         reviewLayer.BringToFront();

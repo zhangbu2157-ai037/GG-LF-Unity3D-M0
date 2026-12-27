@@ -5,7 +5,7 @@ using GeneGearSim.Canonical;
 
 namespace GeneGearView
 {
-    // One dynamic transparent mesh for all effects. No per-shot GameObjects or colliders.
+    // Shared geometry for bursts and markers, with one coherent 2D field for all radiation waves.
     internal sealed class BattleEffects3D
     {
         readonly CanonicalSimulation sim;
@@ -36,7 +36,9 @@ namespace GeneGearView
         Vector3 right, up, forward;
         float clock;
         public int SelectedId = -1;
-        public bool SelectedEnemy;
+        public IReadOnlyList<int> Squad;
+        public bool SelectedEnemy, Pinned;
+        readonly RadiationField2D radiation;
         public bool RippleRows, RippleCols;
         public float RiseTime;
 
@@ -65,6 +67,7 @@ namespace GeneGearView
             Dictionary<int, ModelRig3D> friend, Dictionary<int, ModelRig3D> foe)
         {
             sim = state; units = friend; enemies = foe;
+            radiation = new RadiationField2D(parent);
             var obj = new GameObject("Battle effects");
             obj.transform.SetParent(parent, false);
             mesh = new Mesh { name = "Battle effects", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
@@ -82,6 +85,7 @@ namespace GeneGearView
         public void Dispose()
         {
             sim.Presented -= Queue;
+            radiation.Dispose();
             Object.Destroy(mesh);
             Object.Destroy(material);
         }
@@ -256,7 +260,7 @@ namespace GeneGearView
             }
         }
 
-        public void Draw(float dt)
+        public void Draw(float dt, float substep)
         {
             var cam = Camera.main;
             if (!cam) return;
@@ -281,8 +285,11 @@ namespace GeneGearView
                 var pos = new Vector3((float)cue.X,.55f,(float)cue.Z);
                 var origin = new Vector3((float)cue.FromX,.55f,(float)cue.FromZ);
                 if ((cue.EnemySource ? enemies : units).TryGetValue(cue.Source,out var rig))
+                {
+                    if (cue.Type == BattleCueType.Launch && rig.HeadCount > 0) rig.FireHead(cue.Head);
                     origin = cue.EnemySource && cue.Type == BattleCueType.Arc
-                        ? rig.HitPoint : rig.Emitter(cue.Card,cue.Projectile);
+                        ? rig.HitPoint : rig.Emitter(cue.Card,cue.Head);
+                }
                 if (cue.Type == BattleCueType.Launch)
                     origins[cue.Projectile] = positions[cue.Projectile] = origin;
                 bool ally = cue.Type == BattleCueType.Shield || cue.Type == BattleCueType.Heal ||
@@ -300,13 +307,19 @@ namespace GeneGearView
                 Ring(p,.24f+.055f*Mathf.Sin(clock*6),.09f,new Color(.52f,.83f,.03f,.46f*fade),false);
             }
             foreach (var b in bursts) DrawBurst(b);
+            if (Squad != null)
+                for (int i=0;i<Squad.Count;i++)
+                    if (units.TryGetValue(Squad[i],out var member))
+                        Ring(member.transform.position + Vector3.up*.049f,.45f*member.transform.localScale.x,
+                            .045f,new Color(.22f,.96f,1),false);
             if (SelectedId >= 0 && (SelectedEnemy ? enemies : units).TryGetValue(SelectedId,out var selected))
             {
                 var center = selected.transform.position + Vector3.up*.045f;
                 float radius = .47f * selected.transform.localScale.x;
                 var color = SelectedEnemy ? new Color(1f,.37f,.22f) : new Color(.28f,1f,.76f);
                 Ring(center,radius,.043f,color,false);
-                Ring(center,radius+.045f,.016f,new Color(color.r,color.g,color.b,.65f),false);
+                if (Pinned) Ring(center,radius+.065f,.031f,Gold,false);
+                else Ring(center,radius+.045f,.016f,new Color(color.r,color.g,color.b,.65f),false);
             }
             live.Clear();
             foreach (var p in sim.Projectiles)
@@ -333,28 +346,11 @@ namespace GeneGearView
             foreach (var id in positions.Keys) if (!live.Contains(id)) expired.Add(id);
             foreach (var id in expired) { origins.Remove(id); positions.Remove(id); }
 
-            foreach (var unit in sim.Units)
-                foreach (var wave in unit.RadWaves)
-                {
-                    var p = Cell(wave.Row,wave.Col) + Vector3.up*.075f;
-                    float r = Mathf.Min((float)wave.MaxRadius,.5f+2*(float)wave.Age);
-                    float pulse = .5f+.5f*Mathf.Sin(32*(float)wave.Age);
-                    Ring(p,r,.038f,Ice,false);
-                    Ring(p,r*.82f,.026f,new Color(.32f,.53f,1,.73f),false);
-                    Ring(p+Vector3.up*.21f,r,.034f,Color.white,false,.08f+.11f*pulse);
-                    for (int i = 0; i < 8; i++)
-                    {
-                        float a = i*Mathf.PI/4 + clock;
-                        var edge = p + new Vector3(Mathf.Cos(a),0,Mathf.Sin(a))*r;
-                        var mid = Vector3.Lerp(p,edge,.6f) + Vector3.up*(.17f+.22f*pulse);
-                        Line(p+Vector3.up*.38f,mid,.023f,Ice);
-                        Line(mid,edge,.026f,Ice);
-                    }
-                }
+            radiation.Draw(sim,substep);
             foreach (var enemy in sim.Enemies)
                 if (enemy.Alive && enemy.MarkTimer > 0 && enemies.TryGetValue(enemy.Id,out var rig))
                 {
-                    var pos = rig.transform.position+Vector3.up*(rig.LabelHeight+.24f);
+                    var pos = rig.transform.position+rig.LabelOffset+Vector3.up*.24f;
                     Ring(pos,.115f,.024f,Laser,true);
                     Line(pos-right*.16f,pos+right*.16f,.019f,Laser);
                     Line(pos-up*.16f,pos+up*.16f,.019f,Laser);

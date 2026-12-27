@@ -5,7 +5,7 @@ namespace GeneGearView
 {
     internal enum JointMotion
     {
-        Anchor, Stem, Hull, Thorax, Float, Crown, Petal, Branch, Jaw, Trap, Recoil, Shield,
+        Anchor, Stem, Hull, Thorax, Float, Crown, Petal, Branch, Bud, Spore, Jaw, Trap, Recoil, Shield,
         Orbit, Rotor, Pump, Tendril, UpperLeg, LowerLeg, Foot, Arm, Forearm, Lens, Hammer
     }
 

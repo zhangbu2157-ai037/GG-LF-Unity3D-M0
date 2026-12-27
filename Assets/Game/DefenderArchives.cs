@@ -9,7 +9,8 @@ using UnityEngine.UIElements;
 public sealed partial class GameBootstrap
 {
     const string ActiveProfileKey = "gglf3d.defender";
-    static readonly string[] Modes = { "plant", "human", "third", "chaos", "endless" };
+    static readonly string[] Modes = { "plant", "plant-endless", "human", "human-endless",
+        "third", "third-endless", "chaos", "endless" };
     readonly Dictionary<int,Dictionary<string,CampaignSave>> defenders =
         new Dictionary<int,Dictionary<string,CampaignSave>>();
     int profileId, selectedProfile;
@@ -37,14 +38,19 @@ public sealed partial class GameBootstrap
         return saves;
     }
 
-    CampaignSave SaveFor(string faction, bool endless) => Defender(profileId)[endless ? "endless" : faction];
+    CampaignSave SaveFor(string faction, bool endless) => Defender(profileId)[CampaignSave.Mode(faction,endless)];
+    bool NextEndless(string id) => CampaignSave.NextEndless(SaveFor(id,false),SaveFor(id,true));
+    static bool Unlocked(Dictionary<string,CampaignSave> modes)
+    {
+        bool Passed(string id) => CampaignSave.Qualified(modes[id],modes[CampaignSave.Mode(id,true)]);
+        return Passed("plant") && Passed("human") && Passed("third");
+    }
 
     bool OverMenuButton()
     {
         var p = RuntimePanelUtils.ScreenToPanel(profileButton.panel,
             new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y));
-        return profileButton.worldBound.Contains(p) ||
-            (endlessButton.style.display == DisplayStyle.Flex && endlessButton.worldBound.Contains(p));
+        return profileButton.worldBound.Contains(p);
     }
 
     void BuildArchives(VisualElement root)
@@ -75,7 +81,7 @@ public sealed partial class GameBootstrap
         panel.style.paddingTop = panel.style.paddingBottom = 22;
         archiveLayer.Add(panel);
         TextBlock(panel,"守备者档案",28,Color.white);
-        TextBlock(panel,"每份档案独立保存五种模式的对局、战绩与解锁进度。",16,Muted,6);
+        TextBlock(panel,"每种协议首局六波，后续进入无尽。续局保留当前模式。",16,Muted,6);
         var tabs = new VisualElement();
         tabs.style.flexDirection = FlexDirection.Row;
         tabs.style.marginTop = 10;
@@ -158,17 +164,21 @@ public sealed partial class GameBootstrap
         long recent = modes.Values.Max(s => s.LastWrite);
         profileTitle.text = recent > 0 ? "最近保存    "+new DateTime(recent,DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd  HH:mm:ss")
             : modes.Values.Any(s => s.Legacy) ? "旧版档案    首次进入对应模式时迁移" : "尚无新版本记录";
-        bool mixed = modes["plant"].Wins > 0 && modes["human"].Wins > 0 && modes["third"].Wins > 0;
+        bool mixed = Unlocked(modes);
         for (int i=0; i<Modes.Length; i++)
         {
             var key = Modes[i];
             var save = modes[key];
-            string name = key == "endless" ? "无尽防守" : GameData.Faction(key).Name;
-            bool locked = key == "endless" ? modes["chaos"].Wins == 0 : key == "chaos" && !mixed;
-            string state = save.Blocked ? "已保护" : locked ? "未解锁" : save.HasRun ?
+            string protocol = CampaignSave.Protocol(key);
+            bool endless = CampaignSave.Infinite(key);
+            bool next = CampaignSave.NextEndless(modes[protocol],modes[CampaignSave.Mode(protocol,true)]);
+            string name = GameData.Faction(protocol).Name + (endless ? " · 无尽" : " · 战役");
+            bool locked = protocol == "chaos" && !mixed;
+            string state = save.Blocked ? "已保护" : locked ? "未解锁" :
+                next != endless ? (endless ? "首局后开放" : "已结束") : save.HasRun ?
                 (save.Wave > 0 ? $"续局 · 第 {save.Wave} 波" : "旧版续局") : "可开新局";
             modeRows[i].text = $"{name}     {state}     胜 {save.Wins}    负 {save.Losses}    最高守住 {save.Best} 波";
-            modeRows[i].style.color = save.Blocked ? Coral : locked ? Muted : save.HasRun ? Mint : Color.white;
+            modeRows[i].style.color = save.Blocked ? Coral : locked || next != endless ? Muted : save.HasRun ? Mint : Color.white;
             var history = historyButtons[i];
             history.style.display = id == profileId ? DisplayStyle.Flex : DisplayStyle.None;
             history.text = save.History.Count == 0 ? "暂无战报" : $"战报 · {save.History.Count}";

@@ -8,7 +8,7 @@ namespace GeneGearTests
     {
         static CanonicalSimulation EmptyWave()
         {
-            var sim = new CampaignRun("chaos",false,42).Sim;
+            var sim = new CanonicalSimulation("chaos",42,campaign:true,legacyMixedCampaign:true);
             Assert.IsTrue(sim.StartWave());
             sim.SpawnQueue.Clear();
             return sim;

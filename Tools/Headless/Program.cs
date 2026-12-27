@@ -165,8 +165,8 @@ internal static class Program
             var run = new CampaignRun(id, false, seed);
             int lastWave = 0;
             var sim = run.Sim;
-            Require(sim.Cols == 7 && sim.Rows == (id == "chaos" ? 5 : 1), "size");
-            Require(!sim.Endless && sim.TotalWaves == (id == "chaos" ? 10 : 6), "length");
+            Require(sim.Cols == 7 && sim.Rows == 1, "size");
+            Require(!sim.Endless && sim.TotalWaves == 6, "length");
             for (int i = 0; i < 40000 && run.Active; ++i)
             {
                 if (batch && strategy == "base" && sim.WaveIndex != lastWave)

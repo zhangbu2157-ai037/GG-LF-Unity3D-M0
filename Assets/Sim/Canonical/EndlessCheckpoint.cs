@@ -8,7 +8,7 @@ namespace GeneGearSim.Canonical
     {
         // After CompleteWave: rewards, repair and expansion are final. No live enemies,
         // pending spawns or open report. The new simulation already owns the rule tables.
-        const int BoundaryVersion = 1;
+        const int BoundaryVersion = 2;
 
         internal string CaptureBoundary(uint seed, int tick)
         {
@@ -32,9 +32,10 @@ namespace GeneGearSim.Canonical
                 using (var buffer = new MemoryStream(Convert.FromBase64String(text)))
                 using (var input = new BinaryReader(buffer))
                 {
-                    if (!Endless || input.ReadInt32() != BoundaryVersion || input.ReadUInt32() != seed ||
+                    int version = input.ReadInt32();
+                    if (!Endless || version < 1 || version > BoundaryVersion || input.ReadUInt32() != seed ||
                         input.ReadInt32() != tick) return false;
-                    new BoundaryCodec(input,null).Transfer(this);
+                    new BoundaryCodec(input,null,version).Transfer(this);
                     return buffer.Position == buffer.Length && Core > 0 && ClearedWave > 0 &&
                         WaveIndex == ClearedWave && reports.Count > 0 && reports[reports.Count-1].Wave == ClearedWave;
                 }
@@ -50,8 +51,10 @@ namespace GeneGearSim.Canonical
             readonly BinaryWriter writer;
             bool Reading => reader != null;
 
-            public BoundaryCodec(BinaryReader reader, BinaryWriter writer)
+            readonly int version;
+            public BoundaryCodec(BinaryReader reader, BinaryWriter writer, int version = BoundaryVersion)
             {
+                this.version = version;
                 this.reader = reader;
                 this.writer = writer;
             }
@@ -195,6 +198,7 @@ namespace GeneGearSim.Canonical
                     int id = x.Unit?.Id ?? 0;
                     Field(ref id);
                     if (Reading) x.Unit = s.Units.Find(u => u.Id == id);
+                    if (version >= 2) Field(ref x.Head); // v1 had no muzzle index, default to head 0.
                     Field(ref x.Delay);
                     Field(ref x.Damage);
                 });

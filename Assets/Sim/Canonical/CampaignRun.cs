@@ -19,7 +19,7 @@ namespace GeneGearSim.Canonical
         public const int Version = 2;
         // Bump Rules for changes to simulation semantics even when GameData is unchanged.
         public const string DataHash = "c51c068cc20b1e209fbdd405d58246b6d445695b6fe18df4909449c5d689b6af";
-        public const string Rules = "1-" + DataHash;
+        public const string Rules = "2-" + DataHash;
         const string OriginalRules = "1-c51c068cc20b1e209fbdd405d58246b6d445695b6fe18df4909449c5d689b6af";
         public string rules = Rules;
         public int checkpointTick;
@@ -28,6 +28,7 @@ namespace GeneGearSim.Canonical
         public int version = Version, ticks;
         public string faction;
         public bool endless;
+        public bool legacyMixed;
         public uint seed;
         public List<Command> commands = new List<Command>();
         [NonSerialized] public CanonicalSimulation Sim;
@@ -41,7 +42,7 @@ namespace GeneGearSim.Canonical
         }
 
         CanonicalSimulation NewSimulation() =>
-            new CanonicalSimulation(faction, seed, campaign: true, endlessMode: endless);
+            new CanonicalSimulation(faction, seed, campaign: true, endlessMode: endless, legacyMixedCampaign: legacyMixed);
 
         public bool Active => Sim.Phase == SimPhase.Prep || Sim.Phase == SimPhase.Wave;
         public void Step()
@@ -66,6 +67,45 @@ namespace GeneGearSim.Canonical
             return true;
         }
 
+        // Reserve the clicked tile first, then distribute the remaining units by distance.
+        // Each successful move remains a normal replayable command on this tick.
+        public int MoveSquad(IReadOnlyList<int> ids, int row, int col)
+        {
+            if (!Active || ids.Count == 0 || row < 0 || col < 0 || row >= Sim.Rows || col >= Sim.Cols) return 0;
+            int radius = ids.Count == 1 ? 0 : (int)Math.Ceiling(Math.Sqrt(ids.Count));
+            var targets = new List<int>();
+            int Distance(int index)
+            {
+                int dr = index/Sim.Cols-row, dc = index%Sim.Cols-col;
+                return dr*dr+dc*dc;
+            }
+            for (int r=Math.Max(0,row-radius);r<=Math.Min(Sim.Rows-1,row+radius);r++)
+                for (int c=Math.Max(0,col-radius);c<=Math.Min(Sim.Cols-1,col+radius);c++)
+                    targets.Add(r*Sim.Cols+c);
+            targets.Sort((a,b) => {
+                int d = Distance(a)-Distance(b);
+                return d != 0 ? d : a.CompareTo(b);
+            });
+            int count = 0;
+            foreach (var u in Sim.Units)
+            {
+                if (!u.Alive || u.Def.MoveSpeed <= 0 || u.MoveDuration > 0) continue;
+                bool selected = false;
+                for (int i=0;i<ids.Count;i++)
+                    if (u.Id == ids[i]) { selected = true; break; }
+                if (!selected || (u.Row == row && u.Col == col)) continue;
+                for (int i=0;i<targets.Count;i++)
+                {
+                    int tile = targets[i];
+                    if (!Issue(Action.Move,tile/Sim.Cols,tile%Sim.Cols,u.Id)) continue;
+                    targets.RemoveAt(i);
+                    count++;
+                    break;
+                }
+            }
+            return count;
+        }
+
         bool Apply(Command c)
         {
             switch (c.action)
@@ -83,18 +123,21 @@ namespace GeneGearSim.Canonical
         }
 
         public static bool Compatible(int version, string rules) =>
-            version == 1 ? Rules == OriginalRules && (string.IsNullOrEmpty(rules) || rules == OriginalRules)
-                         : version == Version && rules == Rules;
+            version == 1 ? string.IsNullOrEmpty(rules) || rules == OriginalRules
+                         : version == Version && (rules == Rules || rules == OriginalRules);
 
         public bool ValidRange => checkpointTick >= 0 && ticks >= checkpointTick &&
             ticks - checkpointTick <= MaxTicks && (checkpointTick == 0
                 ? string.IsNullOrEmpty(checkpoint)
-                : version == Version && endless && faction == "chaos" && !string.IsNullOrEmpty(checkpoint));
+                : version == Version && endless && !string.IsNullOrEmpty(checkpoint));
 
         public bool Restore(string expectedFaction, bool expectedEndless)
         {
             if (!Compatible(version,rules) || faction != expectedFaction || endless != expectedEndless ||
                 !ValidRange || commands == null) return false;
+            // Old mixed campaigns started with five lanes and ended after ten waves.
+            if (rules != Rules || version == 1) legacyMixed = faction == "chaos" && !endless;
+            if (legacyMixed && (faction != "chaos" || endless)) return false;
             Sim = NewSimulation();
             if (checkpointTick > 0 && !Sim.RestoreBoundary(checkpoint,seed,checkpointTick)) return false;
             int index = 0;

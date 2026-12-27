@@ -15,7 +15,7 @@ public sealed partial class GameBootstrap
     string loadNotice;
     bool dirty;
     int lastSaved;
-    Button inventory, bench, endlessButton;
+    Button inventory, bench;
     readonly System.Collections.Generic.Dictionary<Order,Button> orderButtons =
         new System.Collections.Generic.Dictionary<Order,Button>();
     Label recap;
@@ -24,9 +24,7 @@ public sealed partial class GameBootstrap
     string part;
     int benchId;
     CampaignSave CurrentSave => SaveFor(currentFaction,currentEndless);
-    bool Cleared(string faction) => SaveFor(faction,false).Wins > 0;
-    bool IsFactionUnlocked(string faction) => faction != "chaos" ||
-        (Cleared("plant") && Cleared("human") && Cleared("third"));
+    bool IsFactionUnlocked(string faction) => faction != "chaos" || Unlocked(Defender(profileId));
 
     bool PrepareRun(string faction, bool endless, bool restore)
     {
@@ -39,7 +37,15 @@ public sealed partial class GameBootstrap
             ShowArchiveError(save.Error);
             return false;
         }
-        if (next == null) next = new CampaignRun(faction,endless,42u);
+        if (next == null)
+        {
+            next = new CampaignRun(faction,endless,42u);
+            if (restore && !save.Save(next))
+            {
+                ShowArchiveError(save.Error);
+                return false;
+            }
+        }
         // The board behind the title screen is never a player save.
         if (!restore && battleStarted)
         {
@@ -86,6 +92,7 @@ public sealed partial class GameBootstrap
             return false;
         }
         if (settlement) ResultCommitted(save.Recap);
+        else if (currentEndless && factionWall != null) factionWall.SetMixedUnlocked(IsFactionUnlocked("chaos"));
         return true;
     }
 
@@ -141,7 +148,7 @@ public sealed partial class GameBootstrap
         factionWall.SetMixedUnlocked(IsFactionUnlocked("chaos"));
     }
 
-    void AddControls(VisualElement area, VisualElement root)
+    void AddControls(VisualElement area)
     {
         var row = new VisualElement();
         row.style.flexDirection = FlexDirection.Row;
@@ -179,16 +186,7 @@ public sealed partial class GameBootstrap
         });
         Option(Order.Move,"移动", () => { tool = Order.Move; movingId = 0; status.text = "点击友军，再选择目的地"; });
         Option(Order.Curvature,"检视", () => { tool = Order.Curvature; movingId = 0; status.text = "点击友军查看属性，重复点击曲率增幅器调节消耗"; });
-        endlessButton = new Button(() => {
-            if (screen == UiScreen.Select && !transitioning && Cleared("chaos")) EnterBattle("chaos",true);
-        }) { text = "无尽防守" };
-        endlessButton.style.position = Position.Absolute;
-        endlessButton.style.right = 28; endlessButton.style.bottom = 36;
-        endlessButton.style.color = Color.white; endlessButton.style.fontSize = 20;
-        endlessButton.style.backgroundColor = new Color(.08f,.28f,.24f);
-        endlessButton.style.width = 160; endlessButton.style.height = 50;
-        endlessButton.style.display = DisplayStyle.None;
-        root.Add(endlessButton);
+
     }
 
     Label spellHint;
@@ -199,7 +197,7 @@ public sealed partial class GameBootstrap
     void UpdateSpellPreview()
     {
         int row = board.HoverRow, col = board.HoverCol;
-        var def = CanInteract && tool == Order.Deploy && row >= 0 && col >= 0 && selectedCard != null
+        var def = CanInteract && !dragging && squad.Count == 0 && tool == Order.Deploy && row >= 0 && col >= 0 && selectedCard != null
             ? GameData.Card(selectedCard) : null;
         if (def == null || def.Kind != "spell")
         {
@@ -254,28 +252,23 @@ public sealed partial class GameBootstrap
         board.HoverRow = board.HoverCol = -1;
         if (Input.touchCount > 0)
         {
+            CancelDrag();
             // Unity also emulates mouse events for touches. Only the primary finger owns a tap.
             var t = Input.GetTouch(0);
             BattleTouch(t.fingerId,t.position,t.phase,Input.touchCount > 1);
             return;
         }
         finger = -1;
-        if (Application.isMobilePlatform || !Input.mousePresent || !Application.isFocused) return;
-        BattleMouse(Input.mousePosition,Input.GetMouseButtonDown(0));
+        if (Application.isMobilePlatform || !Input.mousePresent || !Application.isFocused)
+        {
+            CancelDrag();
+            return;
+        }
+        BattleMouse(Input.mousePosition,Input.GetMouseButtonDown(0),Input.GetMouseButton(0),Input.GetMouseButtonUp(0));
     }
 
     bool BoardPoint(Vector2 p) => p.x >= 0 && p.x < Screen.width && p.y >= 0 &&
         p.y < Screen.height && OnBattleField(p);
-
-    void BattleMouse(Vector2 point, bool pressed)
-    {
-        if (!BoardPoint(point)) return;
-        Vector2 from = mouseFrame == Time.frameCount-1 ? previousPoint : point;
-        mouseFrame = Time.frameCount;
-        previousPoint = point;
-        if (!CollectAlong(from,point,false) && pressed) BoardClick(point);
-        HoverTile(point);
-    }
 
     void BattleTouch(int id, Vector2 point, TouchPhase phase, bool multi)
     {
@@ -286,6 +279,8 @@ public sealed partial class GameBootstrap
         }
         if (phase == TouchPhase.Began)
         {
+            // A touch on the field ends the previous mouse hover on hybrid devices.
+            HideInspector();
             finger = id;
             previousPoint = touchStart = point;
             tapPending = true;
@@ -313,13 +308,24 @@ public sealed partial class GameBootstrap
 
     void BoardClick(Vector2 point)
     {
-        if (tool == Order.Deploy && (selectedCard == null || GameData.Card(selectedCard)?.Kind != "spell"))
+        if (!board.PickTile(point,out int row,out int col))
         {
-            if (InspectAt(point)) return;
-            if (HasSelection) { ClearSelection(); return; }
-            if (selectedCard == null) return;
+            if (tool == Order.Deploy && squad.Count == 0) PinAt(point);
+            return;
         }
-        if (!board.PickTile(point,out int row,out int col)) return;
+        if (squad.Count > 0)
+        {
+            int moved = run.MoveSquad(squad,row,col);
+            status.text = moved > 0 ? $"已下达移动指令    {moved} / {squad.Count}" : "没有可移动的单位或可用落点";
+            dirty |= moved > 0;
+            ClearSelection();
+            return;
+        }
+        if (tool == Order.Deploy && selectedCard == null)
+        {
+            PinAt(point);
+            return;
+        }
         var u = sim.UnitAtCell(row,col);
         if (tool == Order.Move && movingId == 0)
         {
@@ -334,7 +340,7 @@ public sealed partial class GameBootstrap
         }
         if (tool == Order.Curvature)
         {
-            InspectAt(point);
+            PinAt(point);
             if (u == null) { status.text = "请选择友军"; return; }
             if (u.Ability == "obs_curvature" && movingId == u.Id)
             {
@@ -350,13 +356,15 @@ public sealed partial class GameBootstrap
         }
         if (run.Issue(tool,row,col,tool == Order.Move ? movingId : benchId,tool == Order.Equip ? part : selectedCard))
         {
+            if (tool == Order.Deploy) HideInspector();
             dirty = true;
             status.text = tool == Order.Deploy ? "已使用【"+GameData.Card(selectedCard).Name+"】" :
                 tool == Order.Equip ? "已安装【"+GameData.Mod(part).Name+"】" :
                 tool == Order.Recall ? "已召回" : tool == Order.Move ? "已下达移动指令" : "已重新部署";
             tool = Order.Deploy;
         }
-        else status.text = "操作失败 · " + (string.IsNullOrEmpty(sim.LastError) ? "请选择有效目标" : sim.LastError);
+        else if (tool != Order.Deploy || !PinAt(point))
+            status.text = "操作失败 · " + (string.IsNullOrEmpty(sim.LastError) ? "请选择有效目标" : sim.LastError);
         ApplyCardStyles();
     }
 }

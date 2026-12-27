@@ -64,10 +64,22 @@ public sealed class CampaignSave
     public bool NeedsRecovery => recovered;
     public bool Legacy => migrated;
 
+    // Keep the existing chaos endless filename so an older run can be resumed in place.
+    public static string Mode(string faction, bool endless) =>
+        !endless ? faction : faction == "chaos" ? "endless" : faction+"-endless";
+    public static bool Infinite(string key) => key == "endless" || key.EndsWith("-endless",StringComparison.Ordinal);
+    public static string Protocol(string key) => key == "endless" ? "chaos" :
+        Infinite(key) ? key.Substring(0,key.Length-8) : key;
+    public static bool NextEndless(CampaignSave first, CampaignSave survival) =>
+        survival.HasProgress || (!first.HasRun && first.HasProgress);
+    public static bool Qualified(CampaignSave first, CampaignSave survival) =>
+        first.Wins > 0 || survival.Best >= 6;
+
     public CampaignSave(string root, int profile, string mode, string legacyPrefix = LegacyPrefix)
     {
         if (profile < 1 || profile > ProfileCount) throw new ArgumentOutOfRangeException(nameof(profile));
-        if (mode != "plant" && mode != "human" && mode != "third" && mode != "chaos" && mode != "endless")
+        if (mode != "plant" && mode != "human" && mode != "third" && mode != "chaos" && mode != "endless" &&
+            mode != "plant-endless" && mode != "human-endless" && mode != "third-endless")
             throw new ArgumentException(nameof(mode));
         this.profile = profile;
         this.mode = mode;
@@ -196,7 +208,7 @@ public sealed class CampaignSave
         {
             if (Incompatible(data.runJson)) { Block("对局规则版本不兼容，已禁止覆盖。"); return false; }
             var loaded = JsonUtility.FromJson<CampaignRun>(data.runJson);
-            if (loaded == null || !loaded.Restore(mode == "endless" ? "chaos" : mode,mode == "endless") ||
+            if (loaded == null || !loaded.Restore(Protocol(mode),Infinite(mode)) ||
                 !loaded.Active || (data.generation > 0 && data.state != State(loaded))) return false;
             run = loaded;
             return true;
@@ -271,8 +283,8 @@ public sealed class CampaignSave
         return Write(data,null,true,background,finished);
     }
 
-    bool Matches(CampaignRun run) => run.faction == (mode == "endless" ? "chaos" : mode) &&
-        run.endless == (mode == "endless") && run.version == CampaignRun.Version && run.rules == CampaignRun.Rules;
+    bool Matches(CampaignRun run) => mode == Mode(run.faction,run.endless) &&
+        run.version == CampaignRun.Version && run.rules == CampaignRun.Rules;
 
     bool Write(Data data, CampaignRun run, bool mirror = false, bool background = false,
                WaveReport[] finished = null)
@@ -288,6 +300,7 @@ public sealed class CampaignSave
             data.generation = checked(current.generation + 1);
             data.utc = DateTime.UtcNow.Ticks;
             data.wave = run == null ? 0 : run.Sim.ActiveWaveId;
+            if (run != null && run.endless) data.best = Math.Max(data.best,run.Sim.ClearedWave);
             data.runJson = run == null ? "" : JsonUtility.ToJson(run);
             data.state = run == null ? "" : State(run);
             string dir = directory;

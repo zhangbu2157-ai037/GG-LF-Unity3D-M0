@@ -63,14 +63,55 @@ public sealed partial class GameBootstrap
         return clear;
     }
 
+    IEnumerator RecordTransition()
+    {
+        Time.captureFramerate = 60;
+        yield return null;
+        var t = new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+        using(var stream = File.Create("Transition.rgb"))
+        {
+            for(int i=0; i<Mathf.RoundToInt(TransitionSeconds*60)+12; i++)
+            {
+                if (i==5) EnterBattle("chaos");
+                yield return new WaitForEndOfFrame();
+                t.ReadPixels(new Rect(0,0,t.width,t.height),0,0,false);
+                var bytes = t.GetRawTextureData();
+                stream.Write(bytes,0,bytes.Length);
+            }
+        }
+        Destroy(t);
+        Time.captureFramerate = 0;
+    }
+
     IEnumerator ExerciseRail()
     {
         for (int i=0;i<18;i++)yield return null;
         yield return RailShot("Protocols");
-        EnterBattle("chaos");
-        yield return new WaitForSeconds(1.65f);
+        if (File.Exists("Transition.flag")) yield return RecordTransition();
+        else { EnterBattle("chaos"); yield return new WaitForSeconds(TransitionSeconds+.45f); }
         yield return RailShot("Top");
         bool ok=RailValid();
+        bool Visible(string id) => cardButtons[id].Btn.style.display.value == DisplayStyle.Flex;
+        ok &= !sim.Endless && sim.Rows==1 && sim.TotalWaves==6 && Visible("sym_amp") && !Visible("sym_converter");
+        Debug.Log("Intro and filter="+ok);
+        // A real restart must enter endless. Freeze the fixture before adding test buildings.
+        if (!NewGame("chaos",endless:true)) { Application.Quit(6); yield break; }
+        ok &= NextEndless("chaos") && sim.Endless && sim.Rows==5;
+        int n=0;
+        foreach (var slot in sim.Cards)
+        {
+            if (slot.Def.Category!="build" || slot.Def.Kind!="unit" || slot.Def.Faction=="chaos") continue;
+            var building = CanonicalSimulation.CreateSandbox(slot.DefId).SandboxUnit;
+            building.Id=sim.NextEntityId++;
+            building.Row=n%5; building.Col=n/5;
+            building.EnergyActive=true;
+            sim.Units.Add(building);
+            n++;
+        }
+        ApplyCardStyles();
+        ok &= Visible("sym_converter") && Visible("chaos_infinite_energy");
+        Debug.Log("Unlock and restart="+ok);
+        yield return new WaitForSeconds(.3f);
         Wheel(3);
         yield return RailShot("Middle");
         ok &= RailValid();
@@ -118,7 +159,9 @@ public sealed partial class GameBootstrap
         ok &= RailValid() && CornerVisible();
         yield return ExercisePickups();
         ok &= pickupOk;
+        if (File.Exists("Field.flag")) yield return PreviewRadiation();
         if (File.Exists("Preview.flag")) yield return PreviewProtocols();
+        if (File.Exists("Heads.flag")) yield return PreviewHeads();
         Debug.Log("CHECK rail="+ok);
         Application.Quit(ok ? 0 : 4);
     }
@@ -126,7 +169,7 @@ public sealed partial class GameBootstrap
     bool pickupOk;
     IEnumerator ExercisePickups()
     {
-        NewGame("chaos");
+        NewGame("chaos",endless:true);
         selectedCard = "sprout";
         tool = CampaignRun.Action.Deploy;
         CanonicalUnit Place(string type, int row, int col, int shield)
@@ -165,7 +208,7 @@ public sealed partial class GameBootstrap
         yield return null;
         BattleTouch(1,Point(3,2),TouchPhase.Ended,false);
         pickupOk &= sim.Motes.Count==0 && !HasSelection && sim.Units.Count==2;
-        Debug.Log("Touch sweep="+pickupOk);
+        Debug.Log($"Touch sweep={pickupOk} motes={sim.Motes.Count} selection={HasSelection} units={sim.Units.Count}");
         BattleTouch(2,Point(3,2),TouchPhase.Began,false);
         yield return null;
         BattleTouch(2,Point(3,2),TouchPhase.Ended,false);
@@ -182,11 +225,177 @@ public sealed partial class GameBootstrap
         BattleTouch(4,Point(3,2),TouchPhase.Ended,false);
         pickupOk &= !HasSelection;
         Debug.Log("Touch cancel and UI="+pickupOk);
+        Place("ark_infantry",2,2,0);
+        for (int i=0;i<16;i++) board.Refresh(.05f);
+        selectedCard = "sym_amp";
+        selectedCategory = "build";
+        RefreshCards();
+        yield return null;
+        BattleMouse(Point(3,2),false);
+        pickupOk &= selectedUnit == u;
+        yield return RailShot("Inspect");
+        int beforeClick = run.commands.Count;
+        void Click(Vector2 p)
+        {
+            BattleMouse(p,true,true);
+            BattleMouse(p,false,false,true);
+        }
+        Click(Point(3,2)); // Occupied, so deployment must fall back to persistent selection.
+        BattleMouse(Point(3,5),false);
+        board.Refresh(0);
+        pickupOk &= pinned && selectedUnit==u && run.commands.Count==beforeClick;
+        yield return RailShot("Pinned");
+        selectedCard = null;
+        Click(Point(3,5));
+        pickupOk &= pinned && selectedEnemy!=null;
+        Click(Point(2,4));
+        pickupOk &= !pinned && !HasSelection;
+        Click(Point(3,2));
+        pickupOk &= pinned && selectedUnit==u;
+        Debug.Log("Pin, switch and clear="+pickupOk);
+        selectedCard = "sym_amp";
+        var a = Point(1,1);
+        BattleMouse(a,true,true);
+        yield return null;
+        BattleMouse(a,false,false,true);
+        pickupOk &= !pinned && !HasSelection && sim.UnitAtCell(1,1)?.CardId == "sym_amp" &&
+            cardButtons["sym_converter"].Btn.style.display.value==DisplayStyle.Flex;
+        Debug.Log("Hover and deploy="+pickupOk);
+        selectedCard="sym_converter";
+        sim.UnitAtCell(1,1).Hp=0;
+        ApplyCardStyles();
+        pickupOk &= selectedCard==null && cardButtons["sym_converter"].Btn.style.display.value==DisplayStyle.None;
+        selectedCard="sym_amp";
+        var start = Point(3,2)-new Vector2(62,35);
+        var end = Point(2,2)+new Vector2(64,86);
+        BattleMouse(start,true,true);
+        yield return null;
+        BattleMouse(end,false,true);
+        yield return RailShot("Marquee");
+        BattleMouse(end,false,false,true);
+        Debug.Log("Squad count="+squad.Count);
+        pickupOk &= squad.Count==2;
+        board.Refresh(.02f);
+        yield return RailShot("Squad");
+        int commands=run.commands.Count;
+        BattleMouse(Point(3,4),true,true);
+        yield return null;
+        BattleMouse(Point(3,4),false,false,true);
+        pickupOk &= squad.Count==0 && run.commands.Count==commands+2 && run.commands[commands].action==CampaignRun.Action.Move;
+        Debug.Log($"Group order and filter={pickupOk} orders={run.commands.Count-commands}");
+    }
+
+    IEnumerator PreviewHeads()
+    {
+        NewGame("plant",endless:true);
+        CanonicalUnit Place(string id,int r,int c)
+        {
+            var u = CanonicalSimulation.CreateSandbox(id).SandboxUnit;
+            u.Id = sim.NextEntityId++;
+            u.Row = r; u.Col = c;
+            sim.Units.Add(u);
+            return u;
+        }
+        var shooter = Place("multi_shooter",2,3);
+        shooter.Cooldown = 3.3;
+        int mask = 0;
+        sim.Presented += cue => {
+            if (cue.Source == shooter.Id && cue.Type == BattleCueType.Launch) mask |= 1 << cue.Head;
+        };
+        sim.StartWave();
+        sim.SpawnQueue.Clear();
+        sim.SpawnEnemyAt("crawler",2,6,5000).Speed = 0;
+        for (int i=0;i<20;i++) board.Refresh(.05f);
+        selectedCategory = "elite";
+        selectedCard = "multi_shooter";
+        RefreshCards();
+        var camera = Camera.main;
+        var start = camera.transform.position;
+        var focus = ViewState.CellToWorld(2,3,sim.Rows,sim.Cols) + Vector3.up*.78f;
+        var frame = new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+        int placed = 0;
+        using (var stream = File.Create("Heads.rgb"))
+        for (int i=0;i<360;i++)
+        {
+            if (i>=60 && i%15==0 && placed<8)
+            {
+                int cell = placed<4 ? placed : placed+1;
+                Place("sym_rooter",1+cell/3,2+cell%3);
+                placed++;
+            }
+            float pull = Mathf.SmoothStep(0,1,Mathf.InverseLerp(251,325,i));
+            camera.transform.position = Vector3.Lerp(focus-camera.transform.forward*3.05f,start,pull);
+            if (i%3==0) sim.Step();
+            board.Refresh(1f/60,(i%3)/60f);
+            if (i%6==0)
+            {
+                hudTimer=1; UpdateHud();
+                status.text = $"多头射手    /    共生 {shooter.SynergyLevel}    ·    {shooter.HeadCount} 头    /    "+
+                    (i<60 ? "静息" : i<180 ? "生长" : "逐头齐射");
+            }
+            yield return new WaitForEndOfFrame();
+            frame.ReadPixels(new Rect(0,0,frame.width,frame.height),0,0,false);
+            var bytes = frame.GetRawTextureData();
+            stream.Write(bytes,0,bytes.Length);
+            if (i==42 || i==185 || i==215 || i==339) File.WriteAllBytes($"Heads{i}.png",frame.EncodeToPNG());
+        }
+        Destroy(frame);
+        Debug.Log($"HEADS count={shooter.HeadCount} mask={mask}");
+    }
+
+    IEnumerator PreviewRadiation()
+    {
+        NewGame("human",endless:true);
+        sim.Energy = 1200;
+        CanonicalUnit Place(string id,int row,int col)
+        {
+            var unit = CanonicalSimulation.CreateSandbox(id).SandboxUnit;
+            unit.Id = sim.NextEntityId++;
+            unit.Row = row; unit.Col = col;
+            sim.Units.Add(unit);
+            return unit;
+        }
+        foreach (int r in new[]{0,1,3,4}) Place("ark_amp",r,0);
+        var top = Place("ark_rad",1,3);
+        var bottom = Place("ark_rad",3,3);
+        top.Cooldown = bottom.Cooldown = .2;
+        selectedCategory = "elite";
+        selectedCard = "ark_rad";
+        RefreshCards();
+        sim.StartWave();
+        sim.SpawnQueue.Clear();
+        var target = sim.SpawnEnemyAt("crawler",2,5.6,5000);
+        target.Speed = 0;
+        for (int i=0;i<22;i++) board.Refresh(.05f);
+        status.text = "电磁辐射    /    双源同步发射    ·    同相增强，反相相消";
+        var frame = new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+        int overlap = 0;
+        using (var stream = File.Create("Field.rgb"))
+        for (int i=0;i<240;i++)
+        {
+            if (i==108)
+            {
+                bottom.Cooldown += RadianceWave.TickInterval;
+                status.text = "电磁辐射    /    下方波源延迟 0.25 秒    ·    干涉条纹随相位变化";
+            }
+            if (i%3==0) sim.Step();
+            board.Refresh(1f/60,(i%3)/60f);
+            if (i%12==0) { hudTimer=1; UpdateHud(); }
+            if (top.RadWaves.Count>0 && bottom.RadWaves.Count>0) overlap++;
+            yield return new WaitForEndOfFrame();
+            frame.ReadPixels(new Rect(0,0,frame.width,frame.height),0,0,false);
+            var bytes = frame.GetRawTextureData();
+            stream.Write(bytes,0,bytes.Length);
+            if (i==42 || i==60 || i==153) File.WriteAllBytes($"Field{i}.png",frame.EncodeToPNG());
+        }
+        Destroy(frame);
+        Debug.Log($"FIELD overlap={overlap} range={top.Range} hp={target.Hp}");
+        if (overlap==0) Application.Quit(7);
     }
 
     IEnumerator PreviewProtocols()
     {
-        NewGame("chaos");
+        NewGame("chaos",endless:true);
         sim.Energy = 1800;
         void Unit(string id,int row,int col)
         {

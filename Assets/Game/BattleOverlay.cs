@@ -14,6 +14,8 @@ public sealed partial class GameBootstrap
     ScrollView details;
     CanonicalUnit selectedUnit;
     CanonicalEnemy selectedEnemy;
+    bool pinned;
+    Label inspectorHint;
     float nextInspectorUpdate;
     static readonly Color Mint = new Color(.47f,.95f,.74f);
     static readonly Color Coral = new Color(1f,.57f,.42f);
@@ -98,7 +100,7 @@ public sealed partial class GameBootstrap
         effectsText = TextBlock(details,"",15,Muted,6);
         TextBlock(details,"能力说明",15,Mint,16);
         abilityText = TextBlock(details,"",15,Muted,6);
-        TextBlock(inspector,"右键取消选择",13,Muted,10);
+        inspectorHint = TextBlock(inspector,"",13,Muted,10);
 
         pauseLayer = new VisualElement { name = "PauseMenu" };
         pauseLayer.style.position = Position.Absolute;
@@ -126,7 +128,7 @@ public sealed partial class GameBootstrap
             if (paused && SaveRun()) pauseCaption.text = $"已保存至档案 {profileId:00}  ·  第 {sim.ActiveWaveId} 波";
         });
         MenuAction(panel,"重新开始",() => {
-            if (!paused || !NewGame(currentFaction,endless:currentEndless)) return;
+            if (!paused || !NewGame(currentFaction,endless:true)) return;
             SetPaused(false);
             status.text = "新对局已开始";
         });
@@ -134,11 +136,12 @@ public sealed partial class GameBootstrap
             if (!paused) return;
             EnterSelect();
         });
-        TextBlock(panel,"重新开始会清除本局进度",14,Muted,16).style.unityTextAlign = TextAnchor.MiddleCenter;
+        TextBlock(panel,"重新开始将结束本局并进入无尽模式",14,Muted,16).style.unityTextAlign = TextAnchor.MiddleCenter;
     }
 
     void SetPaused(bool value)
     {
+        if (value) ClearSelection();
         paused = value;
         if (value) UpdateSpellPreview();
         blockPointerFrame = Time.frameCount;
@@ -162,19 +165,44 @@ public sealed partial class GameBootstrap
 
     void ClearSelection()
     {
+        CancelDrag();
+        squad.Clear();
+        HideInspector();
+    }
+
+    void HideInspector()
+    {
+        pinned = false;
         selectedUnit = null;
         selectedEnemy = null;
         if (inspector != null) inspector.style.display = DisplayStyle.None;
         if (board != null) board.SetSelection(-1);
     }
 
+    bool PinAt(Vector2 point)
+    {
+        if (!InspectAt(point))
+        {
+            HideInspector();
+            return false;
+        }
+        pinned = true;
+        inspectorHint.text = "已选中    ·    右键取消";
+        inspectorHint.style.color = GoldInk;
+        board.SetSelection(selectedUnit?.Id ?? selectedEnemy.Id,selectedEnemy != null,true);
+        return true;
+    }
+
     bool InspectAt(Vector2 point)
     {
         if (!board.PickEntity(point,out int id,out bool enemy)) return false;
-        ClearSelection();
+        if (enemy ? selectedEnemy?.Id == id : selectedUnit?.Id == id) return true;
+        HideInspector();
         if (enemy) selectedEnemy = sim.Enemies.Find(e => e.Id == id && e.Alive);
         else selectedUnit = sim.Units.Find(u => u.Id == id && u.Alive);
         if (!HasSelection) return false;
+        inspectorHint.text = "左键选中    ·    部署优先";
+        inspectorHint.style.color = Muted;
         board.SetSelection(id,enemy);
         inspector.style.display = DisplayStyle.Flex;
         inspector.style.borderTopColor = healthFill.style.backgroundColor = badge.style.color = enemy ? Coral : Mint;
@@ -213,7 +241,7 @@ public sealed partial class GameBootstrap
         var e = selectedEnemy;
         if (u != null ? !u.Alive || !sim.Units.Contains(u) : !e.Alive || !sim.Enemies.Contains(e))
         {
-            ClearSelection();
+            HideInspector();
             return;
         }
         if (Time.unscaledTime < nextInspectorUpdate) return;
@@ -242,6 +270,7 @@ public sealed partial class GameBootstrap
             state.Append("稳定性  "+Number(u.Stability)+"   ·   "+(u.EnergyActive ? "供能正常" : "供能不足"));
             state.Append("\nG 槽    "+ModName(u.ModG)+"\nM 槽    "+ModName(u.ModM));
             if (d.Faction == "plant") state.Append("\n共生等级    "+u.SynergyLevel);
+            if (u.HeadCount > 0) state.Append("    射手头数    "+u.HeadCount);
             if (d.Faction == "third") state.Append("\n观测态    "+(!u.ObsHigh && !u.ObsScatter && !u.ObsSpace ? "静默" : "")+
                 (u.ObsSpace ? "空间 " : "")+(u.ObsHigh ? "高能 " : "")+(u.ObsScatter ? "散射" : ""));
             if (u.ImmuneReality) state.Append("\n现实免疫");

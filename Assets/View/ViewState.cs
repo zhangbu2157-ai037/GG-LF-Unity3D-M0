@@ -21,7 +21,8 @@ namespace GeneGearView
         public float Scale = 1f;
         private bool initialized;
         private bool eating;
-        private double lastAbility;
+        private CombatSignals previousSignals;
+        public int HeadCount;
         public float HpFrac = 1f;
         public float ShieldFrac;
         public double Hp, MaxHp, Shield, Stability = 100, Cooldown;
@@ -42,7 +43,7 @@ namespace GeneGearView
         }
         public bool Seen;
 
-        internal void Animate(float dt, double hp, double shield, double cooldown, double ability,
+        internal void Animate(float dt, double hp, double shield, double cooldown, CombatSignals signals,
                               bool stunned, bool moving, float hpFrac, bool eatingNow = false)
         {
             var p = Animation;
@@ -59,13 +60,14 @@ namespace GeneGearView
             {
                 p.AttackAge += dt;
                 p.HitAge += dt;
-                // 观测系无目标时每 0.2 秒重试。过滤这类重试，长冷却也只触发一次。
-                if (!stunned && ((cooldown > Cooldown && cooldown > .2) || ability > lastAbility ||
-                                 (eatingNow && !eating)))
+                // Continuous fields may deal damage every tick. Let a reaction finish before retriggering.
+                bool continuous = DefId == "gravity_controller" || DefId == "protocol_tower";
+                if (!stunned && ((signals.Attacks != previousSignals.Attacks &&
+                    (!continuous || p.AttackAge >= .55f)) || (eatingNow && !eating)))
                     p.AttackAge = 0f;
-                if (hp < Hp || shield < Shield) p.HitAge = 0f;
+                if (signals.Hits != previousSignals.Hits && p.HitAge >= .32f) p.HitAge = 0f;
             }
-            lastAbility = ability;
+            previousSignals = signals;
             eating = eatingNow;
             Hp = hp; Shield = shield; Cooldown = cooldown;
             HpFrac = hpFrac;
@@ -124,7 +126,8 @@ namespace GeneGearView
                 s.ShieldFrac = u.ShieldHp <= 0 ? 0 : u.ShieldMax > 0
                     ? Mathf.Clamp01((float)(u.ShieldHp/u.ShieldMax)) : 1f;
                 s.Stability = u.Stability;
-                s.Animate(dt, u.Hp, u.ShieldHp, u.Cooldown, u.Ability == "sym_weaver" ? u.VineCooldown : u.AbilityTimer,
+                s.HeadCount = u.HeadCount;
+                s.Animate(dt, u.Hp, u.ShieldHp, u.Cooldown, u.Signals,
                           false, moving, u.MaxHp > 0 ? Mathf.Clamp01((float)(u.Hp / u.MaxHp)) : 1f);
                 s.DisplayName = u.Def != null ? u.Def.Name : "";
 
@@ -139,8 +142,7 @@ namespace GeneGearView
                 double row = e.PosRow > 0 ? e.PosRow : e.Row;
                 s.TargetPos = CellToWorld(row, e.ColF, sim.Rows, sim.Cols);
                 s.MaxHp = e.MaxHp;
-                double special = e.TypeId == "silencer" ? e.PsychicTimer : e.TypeId == "mod_forger" ? e.ForgeTimer : 0;
-                s.Animate(dt, e.Hp, 0, e.AttackCooldown, special, e.StunTimer > 0, true,
+                s.Animate(dt, e.Hp, 0, e.AttackCooldown, e.Signals, e.StunTimer > 0, true,
                           e.MaxHp > 0 ? Mathf.Clamp01((float)(e.Hp / e.MaxHp)) : 1f, e.EatLeft >= 0);
                 s.DisplayName = e.Def != null ? e.Def.Name : "";
                 s.Slowed = e.SlowTimer > 0;

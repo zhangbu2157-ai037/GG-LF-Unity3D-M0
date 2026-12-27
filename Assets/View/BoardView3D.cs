@@ -38,10 +38,26 @@ namespace GeneGearView
         public int PickMote(Vector2 from, Vector2 to, bool touch) =>
             sim.Motes.Count == 0 ? -1 : effects.PickMote(Camera.main,from,to,touch);
 
-        public void SetSelection(int id, bool enemy = false)
+        public void SelectSquad(Rect bounds, List<int> ids)
+        {
+            ids.Clear();
+            effects.Squad = ids;
+            var camera = Camera.main;
+            if (!camera || IsExpanding) return;
+            foreach (var u in sim.Units)
+            {
+                if (!u.Alive || u.Def.MoveSpeed <= 0 || !unitModels.TryGetValue(u.Id,out var model)) continue;
+                var center = camera.WorldToScreenPoint(model.transform.TransformPoint(model.PickBounds.center));
+                var foot = camera.WorldToScreenPoint(model.transform.position);
+                if (center.z > 0 && (bounds.Contains(center) || bounds.Contains(foot))) ids.Add(u.Id);
+            }
+        }
+
+        public void SetSelection(int id, bool enemy = false, bool pinned = false)
         {
             effects.SelectedId = id;
             effects.SelectedEnemy = enemy;
+            effects.Pinned = pinned;
         }
 
         public bool PickEntity(Vector2 point, out int id, out bool enemy)
@@ -275,7 +291,7 @@ namespace GeneGearView
             cursor3d.transform.localScale = new Vector3(pulse, 1f, pulse);
         }
 
-        public void Refresh(float dt)
+        public void Refresh(float dt, float substep = 0)
         {
             if (sim == null) return;
             if (sim.Rows != builtRows || sim.Cols != builtCols) RebuildForSize();
@@ -298,7 +314,7 @@ namespace GeneGearView
             health.Flush();
             RefreshTiles();
             RefreshCursor();
-            effects.Draw(dt);
+            effects.Draw(dt,substep);
             SceneDetail3D.Animate(sceneTime);
         }
 
@@ -328,7 +344,7 @@ namespace GeneGearView
                 var s = kv.Value;
                 if (!models.TryGetValue(kv.Key, out var model))
                 {
-                    model = ModelFactory3D.BuildRig(s.DefId, s.Faction, isEnemy);
+                    model = ModelFactory3D.BuildRig(s.DefId, s.Faction, isEnemy, s.HeadCount);
                     model.transform.SetParent(transform, false);
                     model.transform.localScale = Vector3.one * s.Scale;
                     models[kv.Key] = model;
@@ -344,10 +360,11 @@ namespace GeneGearView
                     labels.Add(model,label);
                 }
                 model.transform.SetPositionAndRotation(s.SmoothPos, Quaternion.Euler(0f, s.FacingYaw, 0f));
+                if (model.HeadCount != s.HeadCount) model.SetHeadCount(s.HeadCount, s.Animation.Time);
                 model.Sample(s.Animation);
-                var head = s.SmoothPos + Vector3.up * (model.LabelHeight*s.Scale);
+                var head = s.SmoothPos + model.LabelOffset*s.Scale;
                 health.Add(head, s.HpFrac, isEnemy, s.ShieldFrac);
-                if (HoverRow >= 0 && HoverCol >= 0 &&
+                if (effects.SelectedId < 0 && HoverRow >= 0 && HoverCol >= 0 &&
                     (ViewState.CellToWorld(HoverRow,HoverCol,sim.Rows,sim.Cols)-s.TargetPos).sqrMagnitude < .45f)
                 {
                     var text = labels[model];

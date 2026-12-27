@@ -7,6 +7,7 @@ public sealed partial class GameBootstrap
 {
     Label deckCount, mapSize, protocolName, waveValue, energyValue, coreValue, killsValue, phaseValue, phaseKey;
     VisualElement protocolMark, mapFrame, coreBar, deckHeader;
+    Label emptyDeck;
     Color accent;
     static readonly Color GoldInk = new Color(1f,.8f,.39f);
 
@@ -49,6 +50,10 @@ public sealed partial class GameBootstrap
         cardRail.style.overflow = cardRail.contentViewport.style.overflow = Overflow.Hidden;
         cardRail.contentViewport.style.minHeight = 0;
         clip.Add(cardRail);
+        emptyDeck = Caption(clip,"暂无可部署卡牌\n建造前置建筑后解锁","section-name");
+        emptyDeck.style.position = Position.Absolute;
+        emptyDeck.style.top = 22;
+        emptyDeck.style.left = 12;
 
         deckHeader = Box(areaA,"deck-header");
         var banner = Box(deckHeader,"protocol-banner");
@@ -84,7 +89,7 @@ public sealed partial class GameBootstrap
             categoryButtons[id] = btn;
             tabs.Add(btn);
         }
-        AddControls(deckHeader,root);
+        AddControls(deckHeader);
         var listBar = Box(deckHeader,"deck-heading");
         Caption(listBar,"部署列表","section-name");
         deckCount = Caption(listBar,"","deck-count");
@@ -172,7 +177,6 @@ public sealed partial class GameBootstrap
         card.Cost.text = av.Cost.ToString("0");
         card.Cost.style.color = av.Available ? GoldInk : Muted;
         string reason = av.Reason ?? "";
-        if (reason.StartsWith("需要先建造")) reason = reason.Replace("需要先建造","需").Replace("【","").Replace("】","");
         card.Detail.text = slot.Cooldown > 0 ? $"冷却  {slot.Cooldown:0.0} 秒" :
             av.Available ? slot.Def.Role : reason;
         card.Cooldown.style.backgroundColor = tone;

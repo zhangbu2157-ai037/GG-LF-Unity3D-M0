@@ -46,8 +46,9 @@ public sealed partial class GameBootstrap : MonoBehaviour
     private float transitionT;
     private Vector3 camFromPos, camToPos;
     private Quaternion camFromRot, camToRot;
-    private float battleUiFrom, battleUiTo; // 战斗 UI（A 区/HUD/状态栏）不透明度渐变
-    private const float TransitionSeconds = 1.2f;
+    private VisualElement transitionVeil;
+    private Label transitionTitle;
+    private const float TransitionSeconds = 2.4f;
 
     private bool CanInteract => screen == UiScreen.Battle && !transitioning && !paused && !board.IsExpanding && run.Active;
 
@@ -78,27 +79,30 @@ public sealed partial class GameBootstrap : MonoBehaviour
             Camera.main.transform.position = pos;
             Camera.main.transform.rotation = rot;
         }
+        board.gameObject.SetActive(false);
         ApplyBattleUiOpacity(0f);
     }
 
     // X -> Y：相机缓动到战斗视角，A 区 UI 渐变显示。
     // 点同一阵营且对局未结束 = 继续原对局（不重开）；不同阵营或已结算 = 新开。
-    private void EnterBattle(string faction, bool endless = false)
+    private void EnterBattle(string faction)
     {
+        bool endless = NextEndless(faction);
         bool resume = battleStarted && faction == currentFaction && currentEndless == endless && sim != null && board != null
                       && (sim.Phase == SimPhase.Prep || sim.Phase == SimPhase.Wave);
         // 新开时不抢相机：过渡起点保留选择视角 X，由 BeginTransition 记录后缓动到 Y
         if (!resume && !NewGame(faction, frameCamera: false, restore: true, endless: endless)) return;
         battleStarted = true;
         screen = UiScreen.Battle;
-        endlessButton.style.display = DisplayStyle.None;
-        profileButton.style.display = DisplayStyle.None;
         Vector3 pos; Quaternion rot;
         board.BattleCameraPose(out pos, out rot);
-        BeginTransition(pos, rot, 1f);
+        hudTimer = 1;
+        UpdateHud();
+        BeginTransition(pos, rot);
         if (status != null) status.text = resume
             ? "继续【" + GameData.Faction(faction).Name + "】对局"
-            : loadNotice + "选卡后点击地砖部署，鼠标或手指划过金色光球即可收集能量孢";
+            : loadNotice + (Application.isMobilePlatform ? "点按部署，划过金色光球收集能量孢" :
+                "悬停查看详情，左键部署，拖框后点地移动，划过光球收集能量孢");
     }
 
     // Y -> X：返回阵营选择，相机缓动对准左侧石墙，A 区 UI 渐变隐藏（对局暂停）
@@ -106,6 +110,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
     {
         if (screen == UiScreen.Select || transitioning) return;
         if (!SaveRun()) return;
+        factionWall.SetMixedUnlocked(IsFactionUnlocked("chaos"));
         if (paused) SetPaused(false);
         ClearSelection();
         board.FinishExpansion();
@@ -113,45 +118,70 @@ public sealed partial class GameBootstrap : MonoBehaviour
         if (settlePanel != null) settlePanel.style.display = DisplayStyle.None;
         Vector3 pos; Quaternion rot;
         FactionWall3D.SelectCameraPose(Camera.main, out pos, out rot);
-        BeginTransition(pos, rot, 0f);
+        BeginTransition(pos, rot);
     }
 
-    private void BeginTransition(Vector3 toPos, Quaternion toRot, float battleUiTarget)
+    private void BeginTransition(Vector3 toPos, Quaternion toRot)
     {
         var cam = Camera.main;
-        if (cam == null) { ApplyBattleUiOpacity(battleUiTarget); return; }
         camFromPos = cam.transform.position;
         camFromRot = cam.transform.rotation;
         camToPos = toPos;
         camToRot = toRot;
-        battleUiFrom = areaA != null ? areaA.style.opacity.value : 1f;
-        battleUiTo = battleUiTarget;
-        transitionT = 0f;
+        transitionT = 0;
         transitioning = true;
-        if (board != null) { board.HoverRow = -1; board.HoverCol = -1; }
+        board.HoverRow = board.HoverCol = -1;
+        transitionTitle.text = GameData.Faction(currentFaction).Name;
+        transitionTitle.style.color = ProtocolColor(currentFaction);
+        transitionVeil.style.display = DisplayStyle.Flex;
+        transitionVeil.style.opacity = 0;
+        SetTransitionPose(0);
+    }
+
+    private static float Ease(float t)
+    {
+        t = Mathf.Clamp01(t);
+        return t*t*t*(t*(6*t-15)+10);
     }
 
     private void UpdateTransition(float dt)
     {
         if (!transitioning) return;
-        transitionT += dt / TransitionSeconds;
-        float t = Mathf.Clamp01(transitionT);
-        float e = t * t * (3f - 2f * t); // smoothstep 缓动
-        var cam = Camera.main;
-        if (cam != null)
-        {
-            cam.transform.position = Vector3.Lerp(camFromPos, camToPos, e);
-            cam.transform.rotation = Quaternion.Slerp(camFromRot, camToRot, e);
-        }
-        ApplyBattleUiOpacity(Mathf.Lerp(battleUiFrom, battleUiTo, e));
-        if (t >= 1f) transitioning = false;
+        // Limit jumps after a long frame (shader warmup, window resize or focus loss).
+        transitionT = Mathf.Min(1,transitionT + Mathf.Min(dt,1f/30f)/TransitionSeconds);
+        SetTransitionPose(transitionT);
+        if (transitionT < 1) return;
+        transitioning = false;
+        transitionVeil.style.display = DisplayStyle.None;
+        blockPointerFrame = Time.frameCount;
+    }
+
+    private void SetTransitionPose(float t)
+    {
+        bool entering = screen == UiScreen.Battle;
+        bool second = t >= .5f;
+        bool battle = entering == second;
+        // The direct camera segment runs through the canyon wall. Cut between two
+        // independent dollies only while both views are fully covered.
+        float cover = Ease((Mathf.Min(t,1-t)-.19f)/.28f);
+        transitionVeil.style.opacity = cover;
+        transitionTitle.style.opacity = Ease((Mathf.Min(t,1-t)-.3f)/.16f);
+        if (board.gameObject.activeSelf != battle) board.gameObject.SetActive(battle);
+        if (factionWall.gameObject.activeSelf == battle) factionWall.gameObject.SetActive(!battle);
+        Vector3 pos = second ? camToPos : camFromPos;
+        Quaternion rot = second ? camToRot : camFromRot;
+        float travel = Ease(Mathf.Min(t,1-t)*1.65f);
+        float distance = battle ? -Mathf.Max(sim.Rows,sim.Cols)*.23f : 1.35f;
+        Camera.main.transform.SetPositionAndRotation(pos + rot*Vector3.forward*(distance*travel),rot);
+        float ui = 1-Ease(Mathf.Min(t,1-t)/.35f);
+        ApplyBattleUiOpacity(battle ? ui : 0);
+        selectHint.style.opacity = battle ? 0 : ui;
+        profileButton.style.opacity = battle ? 0 : ui;
+        profileButton.style.display = battle ? DisplayStyle.None : DisplayStyle.Flex;
     }
 
     private void ApplyBattleUiOpacity(float opacity)
     {
-        // 选择相机到石墙的视线穿过峡谷，离开墙面后再显示战场。
-        if (board != null && board.gameObject.activeSelf != (opacity > .35f))
-            board.gameObject.SetActive(opacity > .35f);
         if (areaA != null)
         {
             areaA.style.opacity = opacity;
@@ -159,11 +189,6 @@ public sealed partial class GameBootstrap : MonoBehaviour
         }
         if (hud != null) hud.style.opacity = opacity;
         if (status != null) status.style.opacity = opacity;
-        if (selectHint != null)
-        {
-            selectHint.style.opacity = 1f - opacity;
-            selectHint.pickingMode = PickingMode.Ignore;
-        }
     }
 
     private bool NewGame(string faction, bool frameCamera = true, bool restore = false, bool endless = false)
@@ -179,6 +204,8 @@ public sealed partial class GameBootstrap : MonoBehaviour
         board = go.AddComponent<BoardView3D>();
         board.Init(sim, frameCamera);
         acc = 0f;
+        hudTimer = 1;
+        if (status != null) status.text = endless ? "无尽防守 · 已开始新对局" : "首局战役 · 守住六波";
         if (settlePanel != null) settlePanel.style.display = DisplayStyle.None;
         RefreshCards();
         return true;
@@ -231,15 +258,14 @@ public sealed partial class GameBootstrap : MonoBehaviour
                 selectedCard = null;
                 ApplyCardStyles();
             }
-            status.text = "左键选择实体，选卡后点击地砖部署";
+            status.text = "悬停查看详情，左键优先部署或选中，拖框选择可移动友军";
         }
         // 选择界面 X：LOGO 随鼠标靠近变亮，点击已解锁 LOGO 进入对局；过渡期间禁用点击
         if (screen == UiScreen.Select && factionWall != null)
         {
-            profileButton.style.display = transitioning ? DisplayStyle.None : DisplayStyle.Flex;
+            if (!transitioning) profileButton.style.display = DisplayStyle.Flex;
             factionWall.UpdateGlow(Camera.main, Input.mousePosition, Time.deltaTime);
             UpdateSelectHint();
-            endlessButton.style.display = !transitioning && Cleared("chaos") ? DisplayStyle.Flex : DisplayStyle.None;
             if (!transitioning && blockPointerFrame != Time.frameCount && Input.GetMouseButtonDown(0) && !OverMenuButton())
             {
                 bool unlocked;
@@ -264,6 +290,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
                 acc -= (float)CanonicalSimulation.DefaultStep;
                 if (rows != sim.Rows || cols != sim.Cols)
                 {
+                    ClearSelection();
                     acc = 0;
                     break;
                 }
@@ -271,7 +298,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
         }
         UpdateSpellPreview();
         if (board.gameObject.activeSelf)
-            board.Refresh(screen == UiScreen.Battle && !transitioning ? Time.deltaTime : 0f);
+            board.Refresh(screen == UiScreen.Battle && !transitioning ? Time.deltaTime : 0f,acc);
         RefreshInspector();
         UpdateHud();
         if (screen == UiScreen.Battle && (sim.Phase == SimPhase.Won || sim.Phase == SimPhase.Lost) && settlePanel != null
@@ -287,8 +314,8 @@ public sealed partial class GameBootstrap : MonoBehaviour
     private string FirstCardInCategory(string category)
     {
         foreach (var slot in sim.Cards)
-            if (slot.Def != null && slot.Def.Category == category) return slot.DefId;
-        return sim.Cards.Count > 0 ? sim.Cards[0].DefId : null;
+            if (slot.Def != null && slot.Def.Category == category && sim.IsCardAvailable(slot.DefId)) return slot.DefId;
+        return null;
     }
 
     private void BuildUi()
@@ -376,7 +403,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
         recap.style.minHeight = 60;
         settlePanel.Add(recap);
         MenuAction(settlePanel,"逐波复盘",OpenReview);
-        var again = new Button(() => NewGame(currentFaction,endless:currentEndless)) { text = "再来一局" };
+        var again = new Button(() => NewGame(currentFaction,endless:true)) { text = "再来一局 · 无尽" };
         again.style.fontSize = 16; again.style.minHeight = 44;
         again.style.color = Color.white;
         again.style.backgroundColor = new Color(.08f,.33f,.22f);
@@ -402,8 +429,20 @@ public sealed partial class GameBootstrap : MonoBehaviour
         selectHint.pickingMode = PickingMode.Ignore;
         root.Add(selectHint);
         BuildOverlay(root);
+        BuildMarquee(root);
         BuildReview(root);
         BuildArchives(root);
+        transitionVeil = new VisualElement { name = "CameraDissolve" };
+        transitionVeil.style.position = Position.Absolute;
+        transitionVeil.style.left = transitionVeil.style.right = 0;
+        transitionVeil.style.top = transitionVeil.style.bottom = 0;
+        transitionVeil.style.backgroundColor = new Color(.025f,.065f,.075f);
+        transitionVeil.style.justifyContent = Justify.Center;
+        transitionVeil.style.alignItems = Align.Center;
+        transitionVeil.style.display = DisplayStyle.None;
+        transitionTitle = TextBlock(transitionVeil,"",32,Mint);
+        transitionTitle.style.letterSpacing = 6;
+        root.Add(transitionVeil);
 
         RefreshCards();
         RefreshMinimap();
@@ -507,25 +546,34 @@ public sealed partial class GameBootstrap : MonoBehaviour
             cardButtons[id] = BuildCard(btn,def);
             cardRail.Add(btn);
         }
-        deckCount.text = cardButtons.Count.ToString("00") + " 张";
         ApplyCardStyles();
     }
 
-    // 卡牌灰色状态：前置未满足/费用不足/冷却/唯一限制/阶段限制时置灰。
-    // 仍可点击选中查看原因。只改样式与文字，不重建列表。
+    // Keep the same controls and scroll position as the building roster changes.
     private void ApplyCardStyles()
     {
         if (sim == null) return;
         foreach (var pair in orderButtons)
             pair.Value.EnableInClassList("is-current",pair.Key == tool);
+        int visible = 0;
         foreach (var slot in sim.Cards)
         {
             CardButtonRefs refs;
             if (!cardButtons.TryGetValue(slot.DefId, out refs)) continue;
+            bool unlocked = sim.IsCardAvailable(slot.DefId);
+            refs.Btn.style.display = unlocked ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!unlocked)
+            {
+                if (selectedCard == slot.DefId) selectedCard = null;
+                continue;
+            }
+            visible++;
             var av = sim.GetCardAvailability(slot.DefId);
             bool selected = slot.DefId == selectedCard;
             StyleCard(refs,slot,av,selected && tool == CampaignRun.Action.Deploy);
         }
+        deckCount.text = visible.ToString("00") + " 张";
+        emptyDeck.style.display = visible == 0 ? DisplayStyle.Flex : DisplayStyle.None;
     }
 
     private static VisualElement IconElement(Texture2D tex, float size)
@@ -545,11 +593,13 @@ public sealed partial class GameBootstrap : MonoBehaviour
     {
         if (selectHint == null || factionWall == null) return;
         string id = factionWall.HoveredFaction;
-        if (id == null) { selectHint.text = "选择协议  ·  " + (IsFactionUnlocked("chaos") ? "混合战役已开放" : "通关三种协议解锁混合战役"); return; }
+        if (id == null) { selectHint.text = "各协议首局六波，之后无尽  ·  " + (IsFactionUnlocked("chaos") ? "混沌已开放" : "三种协议各守住六波解锁混沌"); return; }
         var def = GameData.Faction(id);
+        bool endless = NextEndless(id);
+        var save = SaveFor(id,endless);
         selectHint.text = factionWall.HoveredUnlocked
-            ? "【" + def.Name + "】" + (SaveFor(id,false).HasRun ? "继续对局" : id=="chaos" ? "混合十波" : def.Tagline)
-                + "    通关 " + SaveFor(id,false).Wins + " 次"
+            ? "【" + def.Name + "】" + (save.HasRun ? "继续" + (endless ? "无尽" : "战役") :
+                endless ? "无尽防守" : "首局 · 六波") + "    最高守住 " + save.Best + " 波"
             : "【" + def.Name + "】尚未解锁";
     }
 
