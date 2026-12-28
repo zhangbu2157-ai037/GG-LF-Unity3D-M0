@@ -4,8 +4,7 @@ using GeneGearSim;
 using GeneGearSim.Canonical;
 using GeneGearView;
 
-// GG-LF-Unity3D-M0 最小验证入口：Canonical 模拟 + 真 3D 表现 + 最小 UI Toolkit。
-// 验证目标：3D 地砖/模型/射线部署/姿态切换闭环，移动端可支持（指针事件统一）。
+// 连接本体规则、3D 战场、协议选择和档案。战斗输入统一进入 CampaignRun。
 public sealed partial class GameBootstrap : MonoBehaviour
 {
     private CanonicalSimulation sim;
@@ -50,7 +49,8 @@ public sealed partial class GameBootstrap : MonoBehaviour
     private Label transitionTitle;
     private const float TransitionSeconds = 2.4f;
 
-    private bool CanInteract => screen == UiScreen.Battle && !transitioning && !paused && !board.IsExpanding && run.Active;
+    private bool CanInteract => screen == UiScreen.Battle && !transitioning && !paused && !deskOpen &&
+        watching==null && !board.IsExpanding && run.Active;
 
     void EarlyWave()
     {
@@ -58,18 +58,39 @@ public sealed partial class GameBootstrap : MonoBehaviour
         double before = sim.Energy;
         if (!run.Issue(CampaignRun.Action.EarlyStart)) return;
         dirty = true;
-        status.text = "提前开波 · 能量 +" + (sim.Energy-before).ToString("0");
+        RefreshLab();
+        status.text = run.spatialLab ? LabInstruction() : "提前开波 · 能量 +" + (sim.Energy-before).ToString("0");
         SaveRun(background:true);
+    }
+
+    // Pay one-time Mono and mesh creation costs during startup. This isolated preview
+    // has its own RNG, no profile, no archive or audio hooks, and never becomes a playable run.
+    static void PrepareOpening()
+    {
+        var preview=CampaignRun.Start("plant",true,42,new Deployment());
+        preview.Issue(CampaignRun.Action.Deploy,0,0,card:"sym_amp");
+        preview.Issue(CampaignRun.Action.Deploy,0,1,card:"sprout");
+        preview.Step();
+        var state=new ViewState();
+        state.Sync(preview.Sim,.05f);
+        ModelFactory3D.PrepareOpening();
+        // The first endless boundary JITs the report writer, DEFLATE and checkpoint codec.
+        // Warm them with normal orders. Cap this private preview at one simulated minute.
+        preview.Issue(CampaignRun.Action.EarlyStart);
+        while (preview.Sim.Phase==SimPhase.Wave && preview.ticks<1200) preview.Step();
     }
 
     private void Start()
     {
+        PresentationOptions.Apply();
+        PrepareOpening();
         InitArchives();
         NewGame("plant"); // 战斗场景作背景，先建好再切到选择视角
         BuildUi();
         var wallGo = new GameObject("FactionWall3D");
         factionWall = wallGo.AddComponent<FactionWall3D>();
         factionWall.Build(IsFactionUnlocked);
+        RefreshProtocolTitle();
         // 开局停在阵营选择界面 X（瞬时就位，无过渡）
         screen = UiScreen.Select;
         Vector3 pos; Quaternion rot;
@@ -85,13 +106,13 @@ public sealed partial class GameBootstrap : MonoBehaviour
 
     // X -> Y：相机缓动到战斗视角，A 区 UI 渐变显示。
     // 点同一阵营且对局未结束 = 继续原对局（不重开）；不同阵营或已结算 = 新开。
-    private void EnterBattle(string faction)
+    private void EnterBattle(string faction, bool spatialLab = false)
     {
-        bool endless = NextEndless(faction);
-        bool resume = battleStarted && faction == currentFaction && currentEndless == endless && sim != null && board != null
+        bool endless = departing<0 && !spatialLab && NextEndless(faction);
+        bool resume = battleStarted && !resultSaved && OnExpedition==(departing>=0) && run.spatialLab == spatialLab && faction == currentFaction && currentEndless == endless && sim != null && board != null
                       && (sim.Phase == SimPhase.Prep || sim.Phase == SimPhase.Wave);
         // 新开时不抢相机：过渡起点保留选择视角 X，由 BeginTransition 记录后缓动到 Y
-        if (!resume && !NewGame(faction, frameCamera: false, restore: true, endless: endless)) return;
+        if (!resume && !NewGame(faction, frameCamera: false, restore: true, endless: endless, spatialLab: spatialLab)) return;
         battleStarted = true;
         screen = UiScreen.Battle;
         Vector3 pos; Quaternion rot;
@@ -99,7 +120,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
         hudTimer = 1;
         UpdateHud();
         BeginTransition(pos, rot);
-        if (status != null) status.text = resume
+        if (status != null) status.text = OnExpedition ? sim.Plan.Site.Name+"  ·  "+sim.Plan.Site.Objective : spatialLab ? (resume ? "已继续实验    " : loadNotice) + LabInstruction() : resume
             ? "继续【" + GameData.Faction(faction).Name + "】对局"
             : loadNotice + (Application.isMobilePlatform ? "点按部署，划过金色光球收集能量孢" :
                 "悬停查看详情，左键部署，拖框后点地移动，划过光球收集能量孢");
@@ -130,8 +151,9 @@ public sealed partial class GameBootstrap : MonoBehaviour
         camToRot = toRot;
         transitionT = 0;
         transitioning = true;
+        spreadClock.style.display=DisplayStyle.None;
         board.HoverRow = board.HoverCol = -1;
-        transitionTitle.text = GameData.Faction(currentFaction).Name;
+        transitionTitle.text = BattleTitle;
         transitionTitle.style.color = ProtocolColor(currentFaction);
         transitionVeil.style.display = DisplayStyle.Flex;
         transitionVeil.style.opacity = 0;
@@ -175,9 +197,10 @@ public sealed partial class GameBootstrap : MonoBehaviour
         Camera.main.transform.SetPositionAndRotation(pos + rot*Vector3.forward*(distance*travel),rot);
         float ui = 1-Ease(Mathf.Min(t,1-t)/.35f);
         ApplyBattleUiOpacity(battle ? ui : 0);
-        selectHint.style.opacity = battle ? 0 : ui;
-        profileButton.style.opacity = battle ? 0 : ui;
-        profileButton.style.display = battle ? DisplayStyle.None : DisplayStyle.Flex;
+        titleLockup.style.opacity = selectHint.style.opacity = battle ? 0 : ui;
+        titleLockup.style.display = battle ? DisplayStyle.None : DisplayStyle.Flex;
+        deskEntry.style.opacity = labButton.style.opacity = profileButton.style.opacity = battle ? 0 : ui;
+        deskEntry.style.display = labButton.style.display = profileButton.style.display = battle ? DisplayStyle.None : DisplayStyle.Flex;
     }
 
     private void ApplyBattleUiOpacity(float opacity)
@@ -188,32 +211,50 @@ public sealed partial class GameBootstrap : MonoBehaviour
             areaA.pickingMode = opacity > 0.05f ? PickingMode.Position : PickingMode.Ignore;
         }
         if (hud != null) hud.style.opacity = opacity;
+        if (labStrip != null) labStrip.style.opacity = opacity;
         if (status != null) status.style.opacity = opacity;
     }
 
-    private bool NewGame(string faction, bool frameCamera = true, bool restore = false, bool endless = false)
+    private bool NewGame(string faction, bool frameCamera = true, bool restore = false, bool endless = false, bool spatialLab = false)
     {
-        if (!PrepareRun(faction,endless,restore)) return false;
+        if (!PrepareRun(faction,endless,restore,spatialLab)) return false;
+        ResetBoard(frameCamera);
+        return true;
+    }
+
+    void ResetBoard(bool frameCamera)
+    {
+        panActive = pinching = false;
+        bool spatialLab=run.spatialLab, endless=run.endless;
         mouseFrame = touchFrame = -2;
         finger = -1;
         ClearSelection();
-        selectedCategory = GameData.Categories[0].Id;
-        selectedCard = FirstCardInCategory(selectedCategory);
+        selectedCategory = spatialLab ? "regular" : GameData.Categories[0].Id;
+        selectedCard = spatialLab ? null : FirstCardInCategory(selectedCategory);
         if (board != null) { board.gameObject.SetActive(false); Destroy(board.gameObject); }
         var go = new GameObject("BoardView3D");
         board = go.AddComponent<BoardView3D>();
         board.Init(sim, frameCamera);
         acc = 0f;
+        previewCard=null;
+        nextRead=0;
+        if (fieldNote!=null) fieldNote.style.display=DisplayStyle.None;
+        if (spellHint!=null) spellHint.style.display=DisplayStyle.None;
         hudTimer = 1;
-        if (status != null) status.text = endless ? "无尽防守 · 已开始新对局" : "首局战役 · 守住六波";
+        if (status != null) status.text = OnExpedition ? sim.Plan.Site.Name+"  ·  "+sim.Plan.Site.Objective :
+            spatialLab ? LabInstruction() : endless ? "无尽防守 · 已开始新对局" : "首局战役 · 守住六波";
         if (settlePanel != null) settlePanel.style.display = DisplayStyle.None;
         RefreshCards();
-        return true;
     }
 
     private void Update()
     {
         PollSave();
+        UpdateNotice();
+        if (watching==null) TickJournal();
+        RefreshSpreadClock();
+        if (watching!=null) { PlaybackFrame(); return; }
+        if (deskOpen) { if (Input.GetKeyDown(KeyCode.Escape)) CloseDesk(); return; }
         if (sim == null || board == null) return;
         if (Input.GetKeyDown(KeyCode.F1))
         {
@@ -231,6 +272,11 @@ public sealed partial class GameBootstrap : MonoBehaviour
             if (status != null) status.text = "已转储渲染对象到 Console（F1）";
         }
         UpdateTransition(Time.deltaTime);
+        if (returnToArchive && !transitioning)
+        {
+            returnToArchive=false;
+            OpenArchives();
+        }
         if (archiveOpen)
         {
             if (Input.GetKeyDown(KeyCode.Escape))
@@ -253,7 +299,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
         {
             tool = CampaignRun.Action.Deploy;
             ClearSelection();
-            if (selectedCard != null && GameData.Card(selectedCard)?.Kind == "spell")
+            if (selectedCard != null && Workshop.Card(selectedCard)?.Kind == "spell")
             {
                 selectedCard = null;
                 ApplyCardStyles();
@@ -263,7 +309,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
         // 选择界面 X：LOGO 随鼠标靠近变亮，点击已解锁 LOGO 进入对局；过渡期间禁用点击
         if (screen == UiScreen.Select && factionWall != null)
         {
-            if (!transitioning) profileButton.style.display = DisplayStyle.Flex;
+            if (!transitioning) deskEntry.style.display = labButton.style.display = profileButton.style.display = DisplayStyle.Flex;
             factionWall.UpdateGlow(Camera.main, Input.mousePosition, Time.deltaTime);
             UpdateSelectHint();
             if (!transitioning && blockPointerFrame != Time.frameCount && Input.GetMouseButtonDown(0) && !OverMenuButton())
@@ -280,12 +326,14 @@ public sealed partial class GameBootstrap : MonoBehaviour
         if (CanInteract)
         {
             acc += Time.deltaTime;
-            while (acc >= CanonicalSimulation.DefaultStep)
+            while (run.Active && acc >= CanonicalSimulation.DefaultStep)
             {
+                if (sim.Lab != null && !sim.Lab.NeedsStep) { acc = 0; break; }
                 var phase = sim.Phase;
                 int rows = sim.Rows, cols = sim.Cols;
                 run.Step();
                 dirty = true;
+                if (phase != sim.Phase && run.spatialLab && run.Active) status.text = LabInstruction();
                 if (run.Active && (phase != sim.Phase || run.ticks - lastSaved >= 300)) SaveRun(background:true);
                 acc -= (float)CanonicalSimulation.DefaultStep;
                 if (rows != sim.Rows || cols != sim.Cols)
@@ -298,7 +346,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
         }
         UpdateSpellPreview();
         if (board.gameObject.activeSelf)
-            board.Refresh(screen == UiScreen.Battle && !transitioning ? Time.deltaTime : 0f,acc);
+            board.Refresh(screen == UiScreen.Battle && !transitioning && !paused ? Time.deltaTime : 0f,acc);
         RefreshInspector();
         UpdateHud();
         if (screen == UiScreen.Battle && (sim.Phase == SimPhase.Won || sim.Phase == SimPhase.Lost) && settlePanel != null
@@ -307,6 +355,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
             ClearSelection();
             SaveRun(background:true);
             settleText.text = sim.Phase == SimPhase.Won ? $"已守住全部 {sim.ClearedWave} 波" : $"第 {sim.ActiveWaveId} 波失守";
+            ResultOptions();
             settlePanel.style.display = DisplayStyle.Flex;
         }
     }
@@ -368,10 +417,12 @@ public sealed partial class GameBootstrap : MonoBehaviour
 
         right.style.minWidth = 0;
         BuildReadouts(right);
+        BuildLabStrip(right);
 
         var spacer = new VisualElement();
         spacer.style.flexGrow = 1;
         right.Add(spacer);
+        BuildNotice(spacer);
         spellHint = TextBlock(spacer,"",17,Mint,8);
         spellHint.style.alignSelf = Align.Center;
         spellHint.style.backgroundColor = Ink;
@@ -387,8 +438,8 @@ public sealed partial class GameBootstrap : MonoBehaviour
 
         settlePanel = new VisualElement();
         settlePanel.style.position = Position.Absolute;
-        settlePanel.style.left = Length.Percent(40); settlePanel.style.right = Length.Percent(20);
-        settlePanel.style.top = Length.Percent(30); settlePanel.style.minHeight = 266;
+        settlePanel.style.left=Length.Percent(31); settlePanel.style.right=Length.Percent(11);
+        settlePanel.style.top=Length.Percent(21); settlePanel.style.minHeight=266;
         settlePanel.style.backgroundColor = Ink;
         settlePanel.AddToClassList("result-panel");
         settlePanel.style.display = DisplayStyle.None;
@@ -400,14 +451,16 @@ public sealed partial class GameBootstrap : MonoBehaviour
         recap.style.fontSize = 16;
         recap.style.color = new Color(.8f,.96f,.9f);
         recap.style.unityTextAlign = TextAnchor.MiddleCenter;
-        recap.style.minHeight = 60;
+        recap.style.minHeight=60;
+        recap.style.whiteSpace=WhiteSpace.Normal;
         settlePanel.Add(recap);
         MenuAction(settlePanel,"逐波复盘",OpenReview);
-        var again = new Button(() => NewGame(currentFaction,endless:true)) { text = "再来一局 · 无尽" };
+        again = new Button(() => RestartBattle()) { text = "再来一局 · 无尽" };
         again.style.fontSize = 16; again.style.minHeight = 44;
         again.style.color = Color.white;
         again.style.backgroundColor = new Color(.08f,.33f,.22f);
         settlePanel.Add(again);
+        SetupResultButtons(settlePanel);
         var backToSelect = new Button(() => EnterSelect()) { text = "返回协议选择" };
         backToSelect.style.fontSize = 16; backToSelect.style.minHeight = 44;
         backToSelect.style.color = Color.white;
@@ -428,10 +481,15 @@ public sealed partial class GameBootstrap : MonoBehaviour
         selectHint.style.paddingTop = 10; selectHint.style.paddingBottom = 10;
         selectHint.pickingMode = PickingMode.Ignore;
         root.Add(selectHint);
+        BuildProtocolTitle(root);
+        BuildLabEntry(root);
         BuildOverlay(root);
         BuildMarquee(root);
         BuildReview(root);
         BuildArchives(root);
+        BuildDesk(root);
+        BuildSpreadClock(root);
+        BuildPlayback(root);
         transitionVeil = new VisualElement { name = "CameraDissolve" };
         transitionVeil.style.position = Position.Absolute;
         transitionVeil.style.left = transitionVeil.style.right = 0;
@@ -496,6 +554,9 @@ public sealed partial class GameBootstrap : MonoBehaviour
         }
         foreach (var u in sim.Units)
             if (u.Alive) DrawDot(px, w, h, offCol + u.Col, offRow + u.Row, new Color(0.37f, 0.82f, 0.48f));
+        if (sim.Lab != null)
+            foreach (var image in sim.Lab.Images)
+                if (image.Alive) DrawDot(px,w,h,offCol + image.Col,offRow + image.Row,image.Hostile ? GoldInk : Color.cyan);
         foreach (var e in sim.Enemies)
             if (e.Alive) DrawDot(px, w, h, offCol + e.ColF, offRow + e.Row, new Color(0.88f, 0.35f, 0.31f));
         int crop = (MinimapCells - Mathf.Max(sim.Rows,sim.Cols) - 2)/2 * cellPx;
@@ -576,7 +637,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
         emptyDeck.style.display = visible == 0 ? DisplayStyle.Flex : DisplayStyle.None;
     }
 
-    private static VisualElement IconElement(Texture2D tex, float size)
+    private static VisualElement IconElement(Sprite tex, float size)
     {
         var el = new VisualElement();
         el.style.width = size; el.style.height = size;
@@ -604,12 +665,14 @@ public sealed partial class GameBootstrap : MonoBehaviour
     }
 
     private float hudTimer;
+    private SimPhase displayedPhase;
     private void UpdateHud()
     {
         hudTimer += Time.deltaTime;
-        if (screen != UiScreen.Battle || hudTimer < 0.25f || hud == null) return;
+        if (screen != UiScreen.Battle || hud == null || (hudTimer < 0.25f && displayedPhase == sim.Phase)) return;
+        displayedPhase = sim.Phase;
         hudTimer = 0f;
-        inventory.text = "改造 " + sim.Warehouse.Count;
+        inventory.text = (run.Modern ? "装配 " : "改造 ") + sim.Warehouse.Count;
         bench.text = "备战 " + sim.Bench.Count;
         RefreshReadouts();
         RefreshMinimap();

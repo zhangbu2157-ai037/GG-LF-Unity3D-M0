@@ -1,0 +1,190 @@
+{
+  "legacy": {
+    "Matches.csv": {
+      "rows": 60,
+      "sha256": "2771259c6e133c5b0c5ce04a71f32a07e769c8de48cb2cc4492eb6e111b5fbf2"
+    },
+    "REPORT.csv": {
+      "rows": 360,
+      "sha256": "7f43607ce33908615af16ee176caba8f175afd6e88f4f8e6ace73351e69a4df6"
+    },
+    "LEAK.csv": {
+      "rows": 41,
+      "sha256": "c64a354d04047f0fb6084c38cf4ae9a55060980885f9954a161b09027fc832cb"
+    }
+  },
+  "space": {
+    "Waves.csv": {
+      "rows": 60,
+      "sha256": "a79bc4028975e15d2f8fa8c01189ef1a2b63acf1bd83317cad9db2fb6720d800"
+    },
+    "Events.csv": {
+      "rows": 594,
+      "sha256": "e40e672e2fda393d02e462ce51666738da5b02c97c1aa213675a64cd87fde0d5"
+    },
+    "Trajectories.csv": {
+      "rows": 57198,
+      "sha256": "6d86767d4348e231d06a4b32b9b746adf0bb28cf67d78069748dc01955ac671a"
+    }
+  },
+  "endless": {
+    "games.csv": {
+      "rows": 500,
+      "sha256": "50b468b65e4be4ceab271a79cb07c156d22e8b94a7c4a4f5fd27aed54e25f0a0"
+    },
+    "waves.csv": {
+      "rows": 7434,
+      "sha256": "ac769341eab8b2ada89623fa8ffe1e4984f08b44257b260b9fa80e1f0260c12d"
+    },
+    "leaks.csv": {
+      "rows": 6507,
+      "sha256": "1dac9c0a27deabcfa07e6ddb48f744d5c72d3c37152aa58b1b43dafce35afa1d"
+    },
+    "advances.csv": {
+      "rows": 22,
+      "sha256": "970226270ac62a430f5005dd898010af2e0623b8db30cec8bdcc43aa5643ebe7"
+    }
+  },
+  "distinct": {
+    "games.csv": {
+      "rows": 40,
+      "sha256": "6007a329e717a09f9f0fa01fcf673f1f379b2f43acc0a1c319aac55e43588c0e"
+    },
+    "waves.csv": {
+      "rows": 240,
+      "sha256": "bf6f000d5e7e525431226264f8067a88e9d0253ca6e953ff6e785219ad52534f"
+    },
+    "leaks.csv": {
+      "rows": 6,
+      "sha256": "4aa182a401bfc42f7861b7f2ad7cd333860745b63ee963214a22b580dfd804d9"
+    }
+  },
+  "frontier": {
+    "games.csv": {
+      "rows": 89,
+      "sha256": "0d2d5f910b692fad3abb7f1074c21756c3d255791345e17b0b1cfc8fa0a89299"
+    },
+    "waves.csv": {
+      "rows": 880,
+      "sha256": "d1c8620cbd191d16472b6b76091fda60ffa7c8e4ab58479c39d14b2038e8c8b4"
+    },
+    "leaks.csv": {
+      "rows": 635,
+      "sha256": "ddb4015837f00c177ca1e5e382df27f6fcfebaa6e64076e0c3013fbe2beb38e6"
+    },
+    "survey.csv": {
+      "rows": 360,
+      "sha256": "01386f64c554815b504bcb702fe69b79130d233cf6879b71356cffa2c03ee938"
+    }
+  },
+  "tactics": {
+    "games.csv": {
+      "rows": 110,
+      "sha256": "b2d0d4539d3c64e877e35ee46298e28da62e37cacbc7aca43c16a1fd9f8ed59b"
+    },
+    "waves.csv": {
+      "rows": 643,
+      "sha256": "f9f04e3b43bac795716032cce3d66f38be743d20a73a61dd0310a7034d967585"
+    },
+    "leaks.csv": {
+      "rows": 309,
+      "sha256": "fda431dad59e0bc8351c2d88fc26d96fd91a3509890c9df4fb5117a9014a5299"
+    }
+  },
+  "layers": {
+    "Layers.csv": {
+      "rows": 64,
+      "sha256": "964281b7b83253b25c5b03b882788ca3924acff0f9e7be504856c18b106ea2b4"
+    }
+  },
+  "second-distinct": {
+    "games.csv": {
+      "rows": 40,
+      "sha256": "fb66a1ec8ae8097044cc9cbc547e7d1f6b57bc6d2bc126d3317e0123a6311d49"
+    },
+    "waves.csv": {
+      "rows": 240,
+      "sha256": "6b35af7ebe70aed8a8f307217af0ff48143e7ed2d0ebd990cc82503ffa762abd"
+    },
+    "leaks.csv": {
+      "rows": 3,
+      "sha256": "d77e15da2a0cc2b354f9ff639975d98e02a6aa7564a7afba5a46ba9fa7ca94b5"
+    }
+  },
+  "second-frontier": {
+    "games.csv": {
+      "rows": 89,
+      "sha256": "dadf56cd2fe92e1cf48f8e9d1eb99d4d9f749bc55624b2b6d53b679401950915"
+    },
+    "waves.csv": {
+      "rows": 876,
+      "sha256": "d3a8b428c7d3241b06636e8dbc435a701b03f63b368e1df9e76e960f98440cb6"
+    },
+    "leaks.csv": {
+      "rows": 627,
+      "sha256": "f9b2c66b12dc9964ec84c1cac069638d8561c8787ddc7fd3716f96fa67a09924"
+    },
+    "survey.csv": {
+      "rows": 360,
+      "sha256": "4a3b52139cdddf0f8ea53a6b218368eae7fb65c688a53cb198b66192436ded86"
+    }
+  },
+  "second-tactics": {
+    "games.csv": {
+      "rows": 110,
+      "sha256": "770afa6580387502377b160630524007c1db8574440eb1d73e104cae8ab7b226"
+    },
+    "waves.csv": {
+      "rows": 643,
+      "sha256": "370cb6088aab9167fce531b252cf0c0286395506fa908299869134bf493388b0"
+    },
+    "leaks.csv": {
+      "rows": 308,
+      "sha256": "81c9bf122582c3a6fd615192b2237f1aee5684257b51eb952fc083a97549f1bf"
+    }
+  },
+  "second-layers": {
+    "Layers.csv": {
+      "rows": 64,
+      "sha256": "87c0cd1e8b5320de2eb318848813f052a1c0ca26a53fd6a017b651811edcf56d"
+    }
+  },
+  "first-tactics": {
+    "games.csv": {
+      "rows": 110,
+      "sha256": "c3b955b50e267c453dcb82b38720f0d178786c513e9243d11e1ab30dd0de2eb7"
+    },
+    "waves.csv": {
+      "rows": 643,
+      "sha256": "e602531cd9fed8e315a51f01a7437fac2e7429a409c1072f9e6b902d4df54e88"
+    },
+    "leaks.csv": {
+      "rows": 308,
+      "sha256": "9331fb00d7f36be2c871b4971632b85e1d231f2755fb7a4392a195beccbca75a"
+    }
+  },
+  "first-frontier": {
+    "games.csv": {
+      "rows": 89,
+      "sha256": "4308c1fdd5271eafd66ce15305b296da582362bd0c84e7f9722557c7f9cfd4cd"
+    },
+    "waves.csv": {
+      "rows": 874,
+      "sha256": "8cab801b88fe7f2347f188e9c02342088787aed5421cc4286d29c0f377f1a406"
+    },
+    "leaks.csv": {
+      "rows": 630,
+      "sha256": "c31d920bd0851e65aba6a506e6039d391d8457d22e2ee76b2cfe42877bd825cb"
+    },
+    "survey.csv": {
+      "rows": 360,
+      "sha256": "debe9128047bf6dcea49ae202c2c9439c6b299bcf6262d7a51e9154a40d2dd7b"
+    }
+  },
+  "first-layers": {
+    "Layers.csv": {
+      "rows": 64,
+      "sha256": "f75f01a1f16ae9e90a5b797de97b19ea4df8e2cd8522e24a465e5d05a4081067"
+    }
+  }
+}

@@ -5,6 +5,8 @@ Shader "GeneGear/Insignia"
         _MainTex ("Glyph distance and brushed metal", 2D) = "white" {}
         _Color ("Enamel", Color) = (1,1,1,1)
         _Focus ("Focus", Range(0,1)) = 0
+        _Blight ("Expedition residue", Range(0,1)) = 0
+        _Patina ("Metal pattern offset", Float) = 0
     }
     SubShader
     {
@@ -20,7 +22,7 @@ Shader "GeneGear/Insignia"
             #include "UnityCG.cginc"
             sampler2D _MainTex;
             half4 _Color;
-            half _Focus;
+            half _Focus, _Blight, _Patina;
             half4 frag(v2f_img i):SV_Target
             {
                 float2 p = i.uv*2-1;
@@ -47,6 +49,14 @@ Shader "GeneGear/Insignia"
                 enamel += (.07+.12*_Focus)*polish*polish;
                 c = lerp(c,edge,1-smoothstep(.061,.071,d));
                 c = lerp(c,enamel,1-smoothstep(.032,.043,d));
+                // Pitting climbs from the foot of the metal bezel. Keep the identifying glyph intact.
+                float phase = _Patina;
+                float veins = sin(15*p.x+sin(9*p.y+phase)*2.7)+sin(17*p.y+8*p.x+phase);
+                float corrosion = smoothstep(.09,.21,d+r*.09)*smoothstep(.35,.9,r);
+                corrosion *= 1-smoothstep(-.88,-.3,p.y+veins*.07-1.1*_Blight);
+                float chips = smoothstep(-.08,.12,grain*2.1+.08*veins);
+                float3 rust = lerp(float3(.12,.045,.057),float3(.87,.36,.16),chips)*(.68+polish*.26);
+                c = lerp(c,rust,corrosion*sqrt(_Blight)*(.82-.39*_Focus));
                 return half4(c,1-smoothstep(.943,1,r));
             }
             ENDCG

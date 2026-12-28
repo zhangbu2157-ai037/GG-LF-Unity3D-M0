@@ -4,10 +4,13 @@ using UnityEngine;
 // 单位模型工厂：每单位独一无二剪影，程序化曲面网格（车削/管线/挤出/噪声团），
 // 非简单几何体拼搭。材质语言：共生=有机哑光+发光孢点，方舟=金属装甲+发光条，
 // 观测=深色棱面+悬浮环+高亮核心，敌人=锈红有机+暗部。网格/材质全局缓存共享。
-// 正式美术资产到位后按 defId 映射替换（见 docs/MODELING-PIPELINE.md）。
+// 主体与变体均按 defId 和动作配方生成（见 docs/MODELING-PIPELINE.md）。
 namespace GeneGearView
 {
-    public static class ModelFactory3D
+#if UNITY_6000_7_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
+    public static partial class ModelFactory3D
     {
         private const int Main = 0, Deep = 1, Glow = 2, Light = 3, Dark = 4;
         private static readonly Dictionary<string, RigDefinition> rigCache = new Dictionary<string, RigDefinition>();
@@ -42,7 +45,6 @@ namespace GeneGearView
             if (palette && palette.isSupported)
             {
                 var unified = new Material(palette) { color = main };
-                unified.EnableKeyword("_EMISSION");
                 unified.SetFloat("_Metal",metal ? 1f : 0f);
                 return matCache[faction] = new[] { unified };
             }
@@ -79,18 +81,34 @@ namespace GeneGearView
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetCaches()
         {
+            LastTriCount=0;
             rigCache.Clear();
             matCache.Clear();
             paletteChecked = false;
             palette = null;
         }
 
-        public static ModelRig3D BuildRig(string defId, string faction, bool isEnemy, int heads = 2)
+        public static void PrepareOpening()
+        {
+            foreach (var key in new[]{"sym_amp","sprout","ark_oil","ark_infantry",
+                "space_accumulator","observer","protocol_tower","crawler"})
+            {
+                var faction=GeneGearSim.GameData.Card(key)?.Faction ?? "enemy";
+                Definition(key,0,Materials(faction).Length==1);
+            }
+            // Binding and the first pose also have a one-off cost on the Windows Mono player.
+            var sample=BuildRig("sprout","plant",false);
+            sample.gameObject.SetActive(false);
+            sample.Sample(RigPose.Rest(0));
+            Object.Destroy(sample.gameObject);
+        }
+
+        public static ModelRig3D BuildRig(string defId, string faction, bool isEnemy, int heads = 2, GeneGearSim.Canonical.Strain variant = 0)
         {
             if (string.IsNullOrEmpty(defId)) defId = isEnemy ? "crawler" : "sprout";
             var mats = Materials(faction);
             heads = defId == "multi_shooter" ? Mathf.Clamp(heads,2,7) : 0;
-            var definition = Definition(defId, heads, mats.Length == 1);
+            var definition = Definition(defId, heads, mats.Length == 1,variant);
             LastTriCount = definition.Triangles;
             var root = new GameObject((isEnemy ? "Enemy3D_" : "Unit3D_") + defId);
             var rig = root.AddComponent<ModelRig3D>();
@@ -98,14 +116,21 @@ namespace GeneGearView
             return rig;
         }
 
-        // Each head is its own skinned subtree, batched into a single shared mesh per head count.
-        internal static RigDefinition Definition(string id, int heads, bool palette)
+        // Surviving branches share their skeleton between the two forms and every head count.
+        internal static RigDefinition Definition(string id, int heads, bool palette,GeneGearSim.Canonical.Strain variant=0,
+            bool reduced=false,bool dualLock=false)
         {
             string key = heads == 0 ? id : id + "_" + heads;
+            if (dualLock) key+="_dual";
+            if (variant!=0) key+="_v"+(int)variant;
+            if (reduced) key+="_lod";
+            if (!palette) key+="_pbr";
             if (!rigCache.TryGetValue(key, out var definition) || definition.Mesh == null)
             {
                 var builder = CreateBuilder(id);
-                Recipe(id, builder, heads);
+                builder.Mesh.Reduced=reduced;
+                if (!FrontierModel(id,builder)) Recipe(id, builder, heads, dualLock);
+                if (variant!=0) Crest(builder,variant);
                 definition = builder.Build(id);
                 if (palette) MergePalette(definition.Mesh);
                 rigCache[key] = definition;
@@ -135,6 +160,7 @@ namespace GeneGearView
         {
             switch (id)
             {
+                case "fission": case "parasite": case "commander": case "capacitor":
                 case "crawler": case "biter": case "gearhost": case "blightlord":
                 case "wallbreaker": case "acid_spitter": case "mod_forger": case "spore_reclaimer":
                     return new RigBuilder(JointMotion.Thorax, id == "crawler" ? .3f : .48f);
@@ -142,9 +168,9 @@ namespace GeneGearView
                     return new RigBuilder(JointMotion.Hull, .44f);
                 case "sym_amp": case "sym_converter": case "sym_core": case "sym_rooter":
                 case "sprout": case "devourer": case "wood_wall": case "weaver": case "multi_shooter":
-                case "silencer":
+                case "gene_lab": case "silencer":
                     return new RigBuilder(JointMotion.Stem, .16f);
-                case "ark_oil": case "ark_wall": case "ark_amp": case "ark_guard": case "phase_anchor":
+                case "silicon_foundry": case "ark_oil": case "ark_wall": case "ark_amp": case "ark_guard": case "phase_anchor":
                     return new RigBuilder(JointMotion.Hull, .32f);
                 default:
                     return new RigBuilder(JointMotion.Float, .78f);
@@ -302,7 +328,7 @@ namespace GeneGearView
             new Vector3(.36f,.89f,-.08f), new Vector3(-.36f,1.10f,-.08f)
         };
 
-        static void ShooterHead(RigBuilder rig, int index)
+        static void ShooterHead(RigBuilder rig, int index, bool dualLock)
         {
             var b = rig.Mesh;
             var root = new Vector3(0,.43f,0);
@@ -323,12 +349,26 @@ namespace GeneGearView
             for (int side = -1; side <= 1; side += 2)
                 b.Blade(.145f,.047f,.035f,Main,
                     M.TRS(bud-forward*.028f,new Vector3(-48f,tilt.y+side*53f,0),Vector3.one),4);
+            if (dualLock)
+            {
+                // The living calyx and toothed collar follow THIS bud, including its individual recoil.
+                var socket=M.TRS(bud,tilt,Vector3.one);
+                b.Gear(.137f,8,.033f,Dark,socket*M.T(0,.05f,0)*M.R(-90,0,0));
+                b.Ring(.115f,.011f,Light,socket*M.T(0,.078f,0),12,4);
+                for (int side=-1;side<=1;side+=2)
+                {
+                    var axis=socket*M.R(0,side*32,0);
+                    b.Blade(.152f,.042f,.034f,Light,axis*M.T(0,.024f,-.096f)*M.R(-150,0,0));
+                    b.Tube(new[]{new Vector3(0,.08f,-.114f),new Vector3(0,.13f,-.10f),
+                        new Vector3(0,.18f,-.079f),new Vector3(0,.203f,-.069f)},.013f,.007f,Deep,axis,5);
+                }
+            }
             b.Ring(.063f,.016f,Light,M.TRS(tip,tilt,Vector3.one),12,5);
             rig.Add("Spore_" + index, JointMotion.Spore, tip, head, index, forward);
             Eye(b,tip,.053f);
         }
 
-        private static void Recipe(string id, RigBuilder rig, int heads)
+        private static void Recipe(string id, RigBuilder rig, int heads, bool dualLock)
         {
             var b = rig.Mesh;
             switch (id)
@@ -433,7 +473,7 @@ namespace GeneGearView
                     for (int leaf=0; leaf<6; leaf++)
                         b.Blade(.37f,.14f,.115f,Main,
                             M.TRS(Vector3.up*.32f,new Vector3(53f,leaf*60f,0),Vector3.one));
-                    for (int i = 0; i < heads; i++) ShooterHead(rig,i);
+                    for (int i = 0; i < heads; i++) ShooterHead(rig,i,dualLock);
                     break;
                 case "spore_reclaimer":
                     Legs(rig, 6, 0.4f, 0.3f, Deep);
@@ -534,7 +574,18 @@ namespace GeneGearView
                     Legs(rig, 4, 0.36f, 0.45f);
                     b.Lathe(Prof(0.18f, 0.45f, 0.26f, 0.7f, 0.16f, 0.88f), Main, Matrix4x4.identity, 10);
                     rig.Add("Orbit_A", JointMotion.Orbit, new Vector3(0, 1.02f, 0), phase: 47f);
-                    b.Lathe(Prof(0.42f, 0f, 0.46f, 0.07f, 0.2f, 0.16f, 0.02f, 0.2f), Light, M.T(0, 0.98f, 0), 24);
+                    // Ferrite housing, exposed induction loops and a small ceramic emitter.
+                    b.Lathe(Prof(.28f,0,.415f,.045f,.41f,.09f,.22f,.125f,.08f,.135f),Deep,M.T(0,.94f,0),24);
+                    b.Ring(.405f,.024f,Main,M.T(0,1.032f,0),24,6);
+                    b.Ring(.266f,.021f,Glow,M.T(0,1.07f,0),20,6);
+                    b.Ring(.151f,.018f,Main,M.T(0,1.085f,0),16,6);
+                    for (int spoke=0;spoke<4;spoke++)
+                    {
+                        var axis=Quaternion.Euler(0,90*spoke,0)*Vector3.right;
+                        b.Tube(new[]{Vector3.up*1.08f+axis*.15f,Vector3.up*1.06f+axis*.38f},.032f,.046f,
+                            Dark,Matrix4x4.identity,6);
+                    }
+                    Eye(b,new Vector3(0,1.09f,0),.105f);
                     rig.Bind(RigBuilder.Body);
                     Eye(b, new Vector3(0, 0.78f, 0.2f), 0.07f); break;
                 case "ark_shieldman":

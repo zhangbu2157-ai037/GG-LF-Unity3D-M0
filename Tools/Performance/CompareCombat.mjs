@@ -20,7 +20,10 @@ function read(dir) {
   if (!settings || !['campaign','expand','dense'].every(name =>
     log.includes('COMBAT '+name+' n='+data.filter(r => r.phase === name).length+' ')))
     throw Error(dir+' missing or incomplete measurement');
-  return {data,settings};
+  const archive=path.join(dir,'Waves.txt');
+  const report=fs.existsSync(archive) ? fs.readFileSync(archive,'utf8') : '';
+  if (settings.includes('rules=field-') && !report) throw Error('Missing wave report in '+dir);
+  return {data,settings,report};
 }
 
 function stats(rows) {
@@ -41,6 +44,7 @@ if (paths.length!==2) throw Error('Supply the before and after measurement direc
 const [before,after] = paths.map(read);
 if (before.settings !== after.settings || before.data.length !== after.data.length)
   throw Error('Different configurations or frame counts');
+if (before.report!==after.report) throw Error('Different campaign wave reports');
 for (const [i,row] of before.data.entries()) {
   const next = after.data[i];
   for (const name of ['phase','wave','tick','models','projectiles','cues'])
@@ -55,6 +59,7 @@ for (const [i,run] of [before,after].entries()) {
     [phase,stats(rows.filter(r => r.phase === phase))]));
   const saves = rows.filter(r => r.saveMs>0);
   console.table({...byPhase,saveFrames:stats(saves)});
+  console.log('First deployment',rows.find(r=>r.phase==='campaign' && r.models>0));
   console.log('Settlement',saves.at(-1));
   console.log('Slowest frame',rows.reduce((x,y) => x.frameMs>y.frameMs ? x : y));
 }

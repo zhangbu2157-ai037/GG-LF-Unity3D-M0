@@ -10,6 +10,87 @@ public sealed partial class GameBootstrap
     Vector2 mouseStart;
     bool mousePending, dragging, collectedOnPress;
     float inspectorUntil;
+    bool panActive, pinching;
+    Vector2 panOrigin;
+
+    // Keep scrolling in the deck, inspector and HUD. Only the board owns a camera gesture.
+    bool NavigateBoard()
+    {
+        if (!Application.isFocused)
+        {
+            panActive=pinching=false;
+            return false;
+        }
+        int fingers=Input.touchCount;
+        bool consume=false;
+        if (fingers>0)
+        {
+            panActive=false;
+            if (fingers==2)
+            {
+                var first=Input.GetTouch(0);
+                var second=Input.GetTouch(1);
+                if (first.phase==TouchPhase.Began || second.phase==TouchPhase.Began)
+                    pinching=BoardPoint(first.position) && BoardPoint(second.position);
+                if (pinching)
+                {
+                    MoveFingers(first.position-first.deltaPosition,second.position-second.deltaPosition,
+                        first.position,second.position);
+                }
+            }
+            // The last finger lifted after a pinch must never place a card.
+            consume=pinching;
+        }
+        else
+        {
+            pinching=false;
+            var pointer=(Vector2)Input.mousePosition;
+            if (Input.GetKeyDown(KeyCode.Home) && !mousePending) board.FitView();
+            if (!Input.GetMouseButton(2)) panActive=false;
+            if (!mousePending && !Input.GetMouseButton(0))
+            {
+                float wheel=Input.mouseScrollDelta.y;
+                if (ZoomBoard(pointer,wheel))
+                {
+                    consume=true;
+                }
+                if (Input.GetMouseButtonDown(2) && BoardPoint(pointer))
+                {
+                    panActive=true;
+                    panOrigin=pointer;
+                }
+                if (panActive)
+                {
+                    board.DragView(panOrigin,pointer);
+                    panOrigin=pointer;
+                    consume=true;
+                }
+            }
+        }
+        bool hold=!consume && (mousePending || Input.GetMouseButton(0) || fingers>0);
+        board.UpdateView(Time.unscaledDeltaTime,hold);
+        if (!consume && (hold || !board.MovingCamera)) return false;
+        finger=-1;
+        tapPending=false;
+        mouseFrame=-2;
+        CancelDrag();
+        return true;
+    }
+
+    bool ZoomBoard(Vector2 screen,float wheel)
+    {
+        if (wheel==0 || !BoardPoint(screen)) return false;
+        board.ZoomAt(screen,wheel);
+        return true;
+    }
+
+    void MoveFingers(Vector2 oldA,Vector2 oldB,Vector2 a,Vector2 b)
+    {
+        float factor=9f/Mathf.Max(1,Screen.height);
+        float spread=Vector2.Distance(a,b)-Vector2.Distance(oldA,oldB);
+        board.ZoomAt((oldA+oldB)*.5f,spread*factor);
+        board.DragView((oldA+oldB)*.5f,(a+b)*.5f);
+    }
 
     void BuildMarquee(VisualElement root)
     {

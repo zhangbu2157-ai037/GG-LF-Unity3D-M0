@@ -5,11 +5,11 @@ namespace GeneGearView
     // 动作叠加在绑定姿势上。所有时间都由表现层传入，便于暂停、回放和采样。
     public struct RigPose
     {
-        public float Time, Stride, Walking, AttackAge, HitAge, Injury, Stun, Spawn, Death;
+        public float Time, Stride, Walking, AttackAge, HitAge, Injury, Stun, Spawn, Death, Assembly;
 
         public static RigPose Rest(float time) => new RigPose
         {
-            Time = time, AttackAge = 10f, HitAge = 10f, Spawn = 1f
+            Time = time, AttackAge = 10f, HitAge = 10f, Spawn = 1f, Assembly = 1f
         };
     }
 
@@ -23,12 +23,38 @@ namespace GeneGearView
         UnitMotion tuning;
         SkinnedMeshRenderer skin;
         bool palette;
+        bool castingShadow=true;
+        internal void CastShadow(bool enabled)
+        {
+            if (castingShadow==enabled) return;
+            castingShadow=enabled;
+            skin.shadowCastingMode=enabled ? UnityEngine.Rendering.ShadowCastingMode.On :
+                UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        internal bool Reduced { get; private set; }
+        internal void Detail(string id,GeneGearSim.Canonical.Strain variant,bool low)
+        {
+            if (low==Reduced || HeadCount>0) return;
+            var bounds=skin.localBounds;
+            var next=ModelFactory3D.Definition(id,0,palette,variant,low);
+            if (next.Joints.Length!=bones.Length) return;
+            skin.sharedMesh=next.Mesh;
+            skin.localBounds=bounds;
+            // Preserve the full resolution hit volume and label anchor while changing detail.
+            Reduced=low;
+        }
         struct ShooterHead
         {
             public float Born, Fired;
             public int Tip;
+            public Vector3 Target;
+            public bool Aiming;
         }
         ShooterHead[] heads;
+        int mount=-1;
+        float aimedAt=-10;
+        Vector3 aimTarget, bore=Vector3.forward;
         public int HeadCount => heads?.Length ?? 0;
 
         internal void FireHead(int index)
@@ -36,9 +62,42 @@ namespace GeneGearView
             heads[index % HeadCount].Fired = Current.Time;
         }
 
-        internal void SetHeadCount(int count, float time)
+        // Bone-space aim leaves the movement root and all neighbouring heads independently animated.
+        public void AimAt(Vector3 point,int head=0)
         {
-            BindSkin(ModelFactory3D.Definition("multi_shooter", count, palette), count, time);
+            if (Current.Death>0 || Current.Stun>0) return;
+            if (HeadCount>0)
+            {
+                if (head<0 || head>=HeadCount) return;
+                heads[head].Fired=Current.Time; heads[head].Target=point; heads[head].Aiming=true;
+            }
+            else
+            {
+                if (mount<0 || Current.Time==aimedAt) return;
+                aimTarget=point; aimedAt=Current.Time;
+            }
+            Sample(Current);
+        }
+
+        static Quaternion Track(Transform bone,Vector3 pivot,Quaternion pose,Vector3 axis,Vector3 point,float age,float action)
+        {
+            if (age<0 || age>=.48f || action<=0) return pose;
+            Vector3 direction=bone.parent.InverseTransformPoint(point)-pivot;
+            if (direction.sqrMagnitude<.0025f) return pose;
+            // Hold the line briefly, let recoil play, then ease into the current breathing pose.
+            var aim=Quaternion.FromToRotation(axis,direction);
+            aim=Quaternion.RotateTowards(Quaternion.identity,aim,76f);
+            float weight=action*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.16f,.48f,age)));
+            return Quaternion.Slerp(Quaternion.identity,aim,weight)*pose;
+        }
+
+        bool dualLock;
+        internal void SyncHeads(EntityViewState state)
+        {
+            if (state.HeadCount==HeadCount && state.DualLock==dualLock) return;
+            dualLock=state.DualLock;
+            var mesh=ModelFactory3D.Definition("multi_shooter",state.HeadCount,palette,dualLock:dualLock);
+            BindSkin(mesh,state.HeadCount,state.Animation.Time);
         }
         public Vector3 LabelOffset { get; private set; }
         public Bounds PickBounds { get; private set; }
@@ -65,6 +124,7 @@ namespace GeneGearView
                     int tip = heads[shot % HeadCount].Tip;
                     return bones[tip].TransformPoint(joints[tip].Axis * .053f);
                 case "observer": socket = "Iris"; offset = Vector3.forward * .11f; break;
+                case "protocol_tower": socket = "Core"; offset = Vector3.zero; break;
                 default: return transform.TransformPoint(0, .8f, .32f);
             }
             for (int i = 0; i < bones.Length; i++)
@@ -108,6 +168,13 @@ namespace GeneGearView
                 bones[i] = bone;
                 bone.SetParent(joint.Parent < 0 ? transform : bones[joint.Parent], false);
                 bone.localPosition = LocalPivot(joint);
+                if (joint.Motion==JointMotion.Recoil) mount=i;
+                if (joint.Name=="Iris") mount=RigBuilder.Body;
+                if (joint.Name=="Spore")
+                {
+                    mount=joint.Parent;
+                    bore=(joint.Pivot-joints[mount].Pivot).normalized;
+                }
                 if (joint.Motion == JointMotion.Spore)
                     heads[(int)joint.Phase] = new ShooterHead { Tip=i, Fired=-10f, Born=time };
             }
@@ -201,7 +268,8 @@ namespace GeneGearView
                     i += 2;
                     continue;
                 }
-                if (j.Motion == JointMotion.Anchor && previous.Spawn == p.Spawn && previous.Death == p.Death)
+                if (j.Motion == JointMotion.Anchor && previous.Spawn == p.Spawn && previous.Death == p.Death &&
+                    previous.Assembly == p.Assembly)
                     continue;
                 Transform b = bones[i];
                 Vector3 pos = LocalPivot(j);
@@ -214,6 +282,16 @@ namespace GeneGearView
                         float enter = Mathf.SmoothStep(.12f, 1f, p.Spawn) + .1f * Mathf.Sin(Mathf.PI * p.Spawn);
                         float exit = Mathf.SmoothStep(1f, .015f, Mathf.InverseLerp(.35f, 1f, p.Death));
                         float arriving = 1f-Mathf.SmoothStep(0,1,p.Spawn);
+                        if (p.Assembly<1)
+                        {
+                            // Foundation spreads, walls rise, then the individual working parts seat.
+                            float width=Mathf.SmoothStep(.2f,1,p.Assembly/.30f);
+                            float height=Mathf.SmoothStep(.08f,1,Mathf.InverseLerp(.08f,.79f,p.Assembly));
+                            b.localScale=new Vector3(width,height,width)*exit;
+                            if (motion==Motion.Observer || motion==Motion.Chaos)
+                                rot=Quaternion.Euler(0,(motion==Motion.Observer ? 62 : -81)*(1-height),0);
+                            break;
+                        }
                         if (motion == Motion.Symbiosis)
                         {
                             b.localScale = new Vector3(Mathf.Sqrt(enter),enter,Mathf.Sqrt(enter))*exit;
@@ -289,6 +367,7 @@ namespace GeneGearView
                         else if (j.Motion == JointMotion.Bud)
                         {
                             rot = Quaternion.Euler(2.5f*nod-15f*kick+5f*settle,3f*nod,0);
+                            if (head.Aiming) rot=Track(b,pos,rot,joints[head.Tip].Axis,head.Target,age,action);
                             b.localScale = new Vector3(1+.13f*kick,1+.09f*kick,1-.17f*kick+.06f*settle);
                         }
                         else b.localScale = Vector3.one * (1f+.04f*nod+.52f*kick);
@@ -334,10 +413,25 @@ namespace GeneGearView
                         pos.z += .045f * strike;
                         b.localScale = Vector3.one * (1f + .1f * wave + .35f * recoil + .22f*resonance);
                         break;
+                    case JointMotion.Wing:
+                        float beat=Mathf.Sin(p.Time*(walk>.1f ? 12f : 2.1f)+j.Phase);
+                        rot=Quaternion.AngleAxis(beat*(4+23*walk)+32*strike-18*hit,j.Axis);
+                        break;
                     case JointMotion.Hammer:
                         rot = Quaternion.Euler(-61f * strike + 14f * Pulse(attackAge, .39f, .62f) * force + 5f * wave, 0, 0);
                         break;
                 }
+                if (p.Assembly<1 && i>RigBuilder.Body)
+                {
+                    float seat=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.28f+(i%4)*.056f,.9f,p.Assembly));
+                    if (motion==Motion.Symbiosis)
+                        rot*=Quaternion.Euler(-seat*59,0,(i%2==0 ? 1 : -1)*seat*19);
+                    else if (motion==Motion.Ark)
+                        pos.y+=seat*.32f;
+                    else
+                        pos+=Vector3.ProjectOnPlane(pos,Vector3.up)*seat*.57f;
+                }
+                if (i==mount) rot=Track(b,pos,rot,bore,aimTarget,p.Time-aimedAt,action);
                 b.SetLocalPositionAndRotation(pos, rot);
             }
         }

@@ -81,6 +81,56 @@ namespace GeneGearTests
         }
 
         [Test]
+        public void TwoExplosionsBetweenRendersRetireAtTheirOwnHitPoints()
+        {
+            var run=CampaignRun.Start("chaos",true,42,new Deployment());
+            var sim=run.Sim;
+            sim.Energy=5000;
+            Assert.IsTrue(run.Issue(CampaignRun.Action.Deploy,0,0,card:"space_accumulator"));
+            Assert.IsTrue(run.Issue(CampaignRun.Action.Deploy,1,4,card:"protocol_tower"));
+            sim.Slot("protocol_tower").Cooldown=0;
+            Assert.IsTrue(run.Issue(CampaignRun.Action.Deploy,3,1,card:"protocol_tower"));
+            Assert.IsTrue(run.Issue(CampaignRun.Action.GateEntrance,2,0,sim.UnitAtCell(1,4).Id));
+            Assert.IsTrue(run.Issue(CampaignRun.Action.GateExit,2,0,sim.UnitAtCell(3,1).Id));
+            for(int i=0;i<24;i++) run.Step();
+            var local=sim.SpawnVariant("capacitor",Strain.Base,0,.9);
+            for(int i=0;i<20;i++) run.Step();
+            Assert.Greater(local.ArmAt,sim.Time);
+            var remote=sim.SpawnVariant("capacitor",Strain.Space,1,4.505);
+            var original=Camera.main;
+            var board=new GameObject("TwoDetonations").AddComponent<BoardView3D>();
+            try
+            {
+                board.Init(sim);
+                board.Refresh(.35f);
+                ModelRig3D near=null,far=null;
+                foreach(var model in board.GetComponentsInChildren<ModelRig3D>())
+                {
+                    if (model.name!="Enemy3D_capacitor") continue;
+                    if (model.transform.position.x<0) near=model;
+                    else far=model;
+                }
+                Assert.IsNotNull(near);
+                Assert.IsNotNull(far);
+                run.Step(); run.Step();
+                Assert.IsTrue(local.Detonated && !local.Transited);
+                Assert.IsTrue(remote.Detonated && remote.Transited);
+                board.Refresh(.1f);
+                board.Refresh(.03f);
+                Assert.Greater(near.Current.Death,0);
+                Assert.Greater(far.Current.Death,0);
+                Assert.AreEqual(-2.1f,near.transform.position.x,.0001f);
+                Assert.AreEqual(2,near.transform.position.z);
+                Assert.AreEqual(new Vector3(-1,0,-1),far.transform.position);
+            }
+            finally
+            {
+                Object.DestroyImmediate(board.gameObject);
+                if (!original && Camera.main) Object.DestroyImmediate(Camera.main.gameObject);
+            }
+        }
+
+        [Test]
         public void HealthGeometryShrinksOnDeathAndClearsOnRecall()
         {
             var sim = CanonicalSimulation.CreateSandbox("sprout");
@@ -109,6 +159,50 @@ namespace GeneGearTests
             finally
             {
                 Object.DestroyImmediate(board.gameObject);
+                if (!original && Camera.main) Object.DestroyImmediate(Camera.main.gameObject);
+            }
+        }
+
+        [Test]
+        public void RestartSharesFixedSceneryAndMistTracksOnlyItsBoardClock()
+        {
+            var first = new GameObject("LandscapeA").AddComponent<BoardView3D>();
+            var next = new GameObject("LandscapeB").AddComponent<BoardView3D>();
+            var original = Camera.main;
+            try
+            {
+                first.Init(new CanonicalSimulation("plant",42));
+                next.Init(new CanonicalSimulation("plant",42));
+                var a=first.transform.Find("SceneDetail");
+                var b=next.transform.Find("SceneDetail");
+                foreach (var part in new[]{"Cliff","Vine","VineLeaf","MossPatch","Mist","PlatformBase","Water"})
+                {
+                    Assert.NotNull(a.Find(part),part);
+                    Assert.NotNull(b.Find(part),part);
+                    Assert.AreSame(a.Find(part).GetComponent<MeshFilter>().sharedMesh,
+                        b.Find(part).GetComponent<MeshFilter>().sharedMesh,part);
+                    Assert.AreSame(a.Find(part).GetComponent<Renderer>().sharedMaterial,
+                        b.Find(part).GetComponent<Renderer>().sharedMaterial,part);
+                }
+                var start = b.Find("Mist").localPosition;
+                for (int i=0;i<60;i++) first.Refresh(1f/60);
+                var moved = a.Find("Mist").localPosition;
+                Assert.Greater(Vector3.Distance(moved,start),.01f);
+                Assert.AreEqual(start,b.Find("Mist").localPosition);
+                var water = new MaterialPropertyBlock();
+                a.Find("Water").GetComponent<Renderer>().GetPropertyBlock(water);
+                Assert.AreEqual(1f,water.GetFloat("_Flow"),.00001f);
+                b.Find("Water").GetComponent<Renderer>().GetPropertyBlock(water);
+                Assert.AreEqual(0f,water.GetFloat("_Flow"));
+                for (int i=0;i<30;i++) next.Refresh(1f/30);
+                Assert.Less(Vector3.Distance(moved,b.Find("Mist").localPosition),.00001f);
+                for (int i=0;i<20;i++) first.Refresh(0);
+                Assert.AreEqual(moved,a.Find("Mist").localPosition);
+            }
+            finally
+            {
+                Object.DestroyImmediate(first.gameObject);
+                Object.DestroyImmediate(next.gameObject);
                 if (!original && Camera.main) Object.DestroyImmediate(Camera.main.gameObject);
             }
         }
@@ -282,6 +376,110 @@ namespace GeneGearTests
             {
                 Object.DestroyImmediate(board.gameObject);
                 if (existingCamera == null && Camera.main != null) Object.DestroyImmediate(Camera.main.gameObject);
+            }
+        }
+
+        [Test]
+        public void DiagonalVinesShowActualAttackHealAndDisconnectedNetwork()
+        {
+            var s=CanonicalSimulation.CreateSandbox("weaver");
+            var w=s.SandboxUnit;
+            w.VineCooldown=5;
+            w.Hp-=500;
+            var e=s.SpawnEnemyAt("crawler",w.Row+1,w.Col+1,400);
+            e.Speed=0;
+            var links=new List<BattleCue>();
+            s.Presented+=links.Add;
+            var previous=Camera.main;
+            var board=new GameObject("VineTest").AddComponent<BoardView3D>();
+            try
+            {
+                board.Init(s); board.Refresh(0);
+                var fx=board.transform.Find("Battle effects").GetComponent<MeshFilter>().sharedMesh;
+                Assert.Zero(fx.vertexCount);
+                s.Cells[w.Row,w.Col].VineOwner=w.Id.ToString();
+                s.Cells[w.Row+1,w.Col+1].VineOwner=w.Id.ToString();
+                board.Refresh(0);
+                int connected=fx.vertexCount;
+                Assert.Greater(connected,8);
+                s.StepSandbox(.05);
+                Assert.IsTrue(links.Exists(c=>c.Type==BattleCueType.Vine && c.Source==w.Id && c.Target==e.Id));
+                Assert.IsTrue(links.Exists(c=>c.Type==BattleCueType.Heal && c.Target==w.Id));
+                board.Refresh(.05f);
+                Assert.Greater(fx.vertexCount,connected);
+                links.Clear();
+                s.Cells[w.Row+1,w.Col+1].VineOwner=null;
+                e.VineAttackTimer=0;
+                s.StepSandbox(.05);
+                board.Refresh(.6f);
+                Assert.AreEqual(4,fx.vertexCount);
+                Assert.IsEmpty(links);
+                s.Cells[w.Row,w.Col].VineOwner=null;
+                board.Refresh(.05f);
+                Assert.Zero(fx.vertexCount);
+            }
+            finally
+            {
+                Object.DestroyImmediate(board.gameObject);
+                if (previous==null && Camera.main) Object.DestroyImmediate(Camera.main.gameObject);
+            }
+        }
+
+        [Test]
+        public void ConcentratedFirePreservesEveryImpactAcrossPauseAndClearsOnRestart()
+        {
+            var sim = CanonicalSimulation.CreateSandbox("ark_infantry");
+            var u = sim.SandboxUnit;
+            var enemy = sim.SpawnEnemyAt("crawler",u.Row,u.Col+.16,50000);
+            enemy.Speed = enemy.Damage = 0;
+            var originalCamera = Camera.main;
+            var board = new GameObject("VolleyTest").AddComponent<BoardView3D>();
+            try
+            {
+                board.Init(sim);
+                board.Refresh(0);
+                var mesh = board.transform.Find("Battle effects").GetComponent<MeshFilter>().sharedMesh;
+                int flashes=0, impacts=0;
+                sim.Presented += cue => {
+                    if (cue.Type == BattleCueType.Launch) flashes++;
+                    if (cue.Type == BattleCueType.Impact) impacts++;
+                };
+                const int rounds = 60;
+                for (int i=0;i<rounds;i++)
+                {
+                    u.Cooldown=0;
+                    sim.StepSandbox(.05);
+                }
+                board.Refresh(.05f);
+                Assert.AreEqual(rounds,flashes);
+                Assert.AreEqual(rounds,impacts);
+                int cap = !PresentationOptions.Sparks ? 0 : PresentationOptions.Tier==0 ? 42 : PresentationOptions.Tier==1 ? 126 : 252;
+                // Two muzzle streaks, two 2-quad stars and a shared allowance of extra sparks.
+                Assert.AreEqual(4*(6*rounds+cap),mesh.vertexCount);
+                var frozen=mesh.vertices;
+                for (int i=0;i<12;i++) board.Refresh(0f);
+                CollectionAssert.AreEqual(frozen,mesh.vertices);
+                board.Refresh(.23f);
+                Assert.AreEqual(0,mesh.vertexCount);
+                u.Cooldown=0;
+                sim.StepSandbox(.05);
+                board.Refresh(.05f);
+                Assert.Greater(mesh.vertexCount,0);
+                Object.DestroyImmediate(board.gameObject);
+                board = new GameObject("RestartTest").AddComponent<BoardView3D>();
+                var next=CanonicalSimulation.CreateSandbox("ark_infantry");
+                board.Init(next);
+                u.Cooldown=0;
+                sim.StepSandbox(.05);
+                board.Refresh(.05f);
+                var clean=board.transform.Find("Battle effects").GetComponent<MeshFilter>();
+                Assert.IsNull(clean.GetComponent<Collider>());
+                Assert.Zero(clean.sharedMesh.vertexCount);
+            }
+            finally
+            {
+                if (board) Object.DestroyImmediate(board.gameObject);
+                if (originalCamera == null && Camera.main) Object.DestroyImmediate(Camera.main.gameObject);
             }
         }
 
@@ -479,14 +677,14 @@ namespace GeneGearTests
 
         private static IEnumerable<string> Models()
         {
-            foreach (var card in GameData.Cards.Values) if (card.Kind == "unit") yield return card.Id;
-            foreach (var enemy in GameData.Enemies.Values) yield return enemy.Id;
+            foreach (var card in BattleManual.Cards()) if (card.Kind == "unit") yield return card.Id;
+            foreach (var enemy in Threat.All) yield return enemy.Key;
         }
 
         [TestCaseSource(nameof(Models))]
         public void SkinBindsAndDeforms(string id)
         {
-            var def = GameData.Card(id);
+            var def = Workshop.Card(id);
             var rig = ModelFactory3D.BuildRig(id, def?.Faction ?? "enemy", def == null);
             var baked = new Mesh();
             try
@@ -545,7 +743,7 @@ namespace GeneGearTests
         [TestCaseSource(nameof(Models))]
         public void IdleIsSlowAndContinuousAcrossAllBones(string id)
         {
-            var card = GameData.Card(id);
+            var card = Workshop.Card(id);
             var rig = ModelFactory3D.BuildRig(id,card?.Faction ?? "enemy",card == null);
             try
             {
@@ -582,7 +780,7 @@ namespace GeneGearTests
         [Test]
         public void PassiveTimersAndUpkeepNeverStartAnAttackOrFlinch()
         {
-            foreach (var card in GameData.Cards.Values)
+            foreach (var card in BattleManual.Cards())
             {
                 if (card.Kind != "unit") continue;
                 var sim = CanonicalSimulation.CreateSandbox(card.Id);

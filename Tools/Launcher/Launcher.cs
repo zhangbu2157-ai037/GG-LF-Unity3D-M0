@@ -34,7 +34,8 @@ sealed class Launcher : Form
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         string mode = args.Length == 0 ? "" : args[0];
-        checking = mode == "--check";
+        checking = mode == "--check" || mode == "--check-enter" ||
+            (mode == "--play" && Array.IndexOf(args,"--check")>=0);
         if (mode == "--play") return StartGame() ? 0 : 1;
         using (var window = new Launcher(mode == "--preview"))
         {
@@ -55,7 +56,17 @@ sealed class Launcher : Form
             {
                 window.Opacity = 0;
                 window.ShowInTaskbar = false;
-                window.Shown += delegate { window.play.PerformClick(); };
+                window.Shown += delegate {
+                    if (mode == "--check-enter")
+                    {
+                        if (!window.ProcessDialogKey(Keys.Enter))
+                        {
+                            Environment.ExitCode=2;
+                            window.Close();
+                        }
+                    }
+                    else window.play.PerformClick();
+                };
             }
             Application.Run(window);
             return Environment.ExitCode;

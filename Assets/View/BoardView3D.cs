@@ -5,6 +5,9 @@ using GeneGearSim.Canonical;
 // 真 3D 战场：地砖盒体、实体骨架与蒙皮、射线拾取、选中高亮。
 namespace GeneGearView
 {
+#if UNITY_6000_7_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
     public sealed partial class BoardView3D : MonoBehaviour
     {
         private CanonicalSimulation sim;
@@ -17,15 +20,25 @@ namespace GeneGearView
         private readonly List<int> removed = new List<int>();
         public int HoverRow = -1, HoverCol = -1;
         private GameObject cursor3d;
-        private GameObject sceneRoot;   // 场景装饰根（扩张时整体重建）
+        private GameObject sceneRoot;   // 扩图时平移岸壁，保留原有水面和植被
         private int builtRows = -1, builtCols = -1; // 当前 tiles/装饰对应的棋盘尺寸
         private readonly Dictionary<ModelRig3D, TextMesh> labels = new Dictionary<ModelRig3D, TextMesh>();
         private HealthBars3D health;
         private static Mesh flagstone;
+        private readonly SceneDetail3D landscape = new SceneDetail3D();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void BeginSession() => flagstone = null;
         private byte[,] tileStyles;
         private readonly Material[] tileMaterials = new Material[32];
         private bool[,] preview;
+        bool crowded;
+        int poseFrame;
+        readonly HashSet<Vector2Int> shadowCells = new HashSet<Vector2Int>();
 
+        public int MirrorPreview(int r,int c,bool fragment=true) =>
+            effects==null ? -1 : sim.PreviewMirror(effects.PreviewPath,r,c,fragment);
+        public bool HasMirrorPreview => effects!=null && effects.PreviewPath.Count>0;
         public void SetSpellPreview(List<int[]> cells)
         {
             System.Array.Clear(preview,0,preview.Length);
@@ -60,10 +73,14 @@ namespace GeneGearView
             effects.Pinned = pinned;
         }
 
-        public bool PickEntity(Vector2 point, out int id, out bool enemy)
+        public bool PickEntity(Vector2 point, out int id, out bool enemy) =>
+            PickEntity(point,out id,out enemy,out _);
+
+        public bool PickEntity(Vector2 point, out int id, out bool enemy, out bool projection)
         {
             id = -1;
             enemy = false;
+            projection = false;
             var camera = Camera.main;
             if (!camera || IsExpanding) return false;
             var ray = camera.ScreenPointToRay(point);
@@ -71,6 +88,13 @@ namespace GeneGearView
             // Use the model's local mesh bounds, not the padded skin culling box.
             PickNearest(unitModels,ray,ref depth,ref id);
             enemy = PickNearest(enemyModels,ray,ref depth,ref id);
+            if (imageModels!=null && PickNearest(imageModels,ray,ref depth,ref id))
+            {
+                var image = sim.ImageOf(id);
+                if (image == null) return false;
+                enemy = image.Hostile;
+                projection = true;
+            }
             if (id >= 0) return true;
             if (!PickTile(point,out int row,out int col)) return false;
             var u = sim.UnitAtCell(row,col);
@@ -78,6 +102,10 @@ namespace GeneGearView
             foreach (var foe in sim.Enemies)
                 if (foe.Alive && foe.Row == row && System.Math.Abs(foe.ColF-col) <= .5)
                 { id = foe.Id; enemy = true; return true; }
+            if (imageModels!=null)
+                foreach (var image in sim.Images)
+                    if (image.Alive && image.Lane == row && System.Math.Abs(image.Col-col) <= .5)
+                    { id = image.SourceId; enemy = image.Hostile; projection = true; return true; }
             return false;
         }
 
@@ -87,10 +115,15 @@ namespace GeneGearView
             foreach (var pair in models)
             {
                 var rig = pair.Value;
-                var tr = rig.transform;
-                var local = new Ray(tr.InverseTransformPoint(ray.origin),tr.InverseTransformDirection(ray.direction));
+                // Include the mirrored X axis in both the ray origin and direction. Bounds
+                // return a distance along a normalized local ray. Compare in world units.
+                var inverse=rig.transform.worldToLocalMatrix;
+                var direction=inverse.MultiplyVector(ray.direction);
+                float units=direction.magnitude;
+                if (units<1e-6f) continue;
+                var local=new Ray(inverse.MultiplyPoint3x4(ray.origin),direction/units);
                 if (!rig.PickBounds.IntersectRay(local,out float hit)) continue;
-                float distance = hit * tr.lossyScale.x;
+                float distance = hit / units;
                 if (distance >= depth) continue;
                 depth = distance;
                 id = pair.Key;
@@ -104,10 +137,13 @@ namespace GeneGearView
         public void Init(CanonicalSimulation simulation, bool frameCamera = true)
         {
             sim = simulation;
+            FitView(true);
             BuildEnvironment(frameCamera);
+            InitAudio();
             BuildTiles();
             BuildCursor();
             effects = new BattleEffects3D(transform,sim,unitModels,enemyModels);
+            if (sim.Lab != null || sim.Modern && sim.Slot(Workshop.Mirror)!=null) InitSpatialModels();
             health = new HealthBars3D(transform);
             RefreshTiles();
         }
@@ -126,24 +162,18 @@ namespace GeneGearView
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.05f, 0.08f, 0.07f); // 阴湿峡谷深色背景
             // 阴湿峡谷氛围：雾 + 顶部透光
-            float gain = .70f + DisplayBrightness.Read() * .006f;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.22f, 0.30f, 0.25f) * gain;
             RenderSettings.fogDensity = 0.028f;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.39f, 0.47f, 0.43f) * gain;
-            RenderSettings.ambientEquatorColor = new Color(0.26f, 0.34f, 0.29f) * gain;
-            RenderSettings.ambientGroundColor = new Color(0.13f, 0.17f, 0.14f) * gain;
             RenderSettings.ambientIntensity = 1.0f;
 
             var lightGo = new GameObject("Sun");
             lightGo.transform.SetParent(transform); // 挂棋盘根，重开随 board 销毁，不累积方向光
             var light = lightGo.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.intensity = 1.05f * gain;
             light.color = new Color(0.82f, 0.92f, 0.84f); // 峡谷顶部透下的冷绿光
-            light.shadows = LightShadows.Soft;
+            PresentationOptions.Illuminate(DisplayBrightness.Read(),light,null);
             lightGo.transform.rotation = Quaternion.Euler(62f, -28f, 0f); // 近垂直入峡谷
             lightGo.transform.position = new Vector3(0f, 30f, 0f); // 方向光位置不影响光照，避免 Gizmo 图标落在棋盘上
 
@@ -158,9 +188,18 @@ namespace GeneGearView
             float aspect = camera ? camera.aspect : 16f/9;
             // At narrow aspect ratios leave the near-left tile clear of the deployment deck.
             float narrow = Mathf.InverseLerp(1.77f,1.33f,aspect);
-            var focus = Vector3.left * (.085f*span*narrow);
+            // The bottom row of the final 15 x 15 board is widest in perspective.
+            // Give the leftmost unit room for its outline as well as the cell center.
+            var focus = Vector3.left * (span*(.078f+.035f*narrow));
             var offset = new Vector3(0f, span * 1.15f, -span * 0.95f);
             pos = focus + offset * Mathf.Max(1f,1.68f/Mathf.Max(.5f,aspect));
+            if (sim.Lab != null)
+            {
+                // The gate plates extend beyond the 5 x 9 board. At ultrawide
+                // ratios keep the 16:9 vertical framing between the two HUD strips.
+                focus = new Vector3(-.54f-.22f*narrow,0,.5f);
+                pos = focus + offset * (1.57f/Mathf.Clamp(aspect,.5f,16f/9f));
+            }
             rot = Quaternion.LookRotation(-offset);
         }
 
@@ -176,6 +215,7 @@ namespace GeneGearView
             if (cam == null) return;
             Vector3 pos; Quaternion rot;
             BattleCameraPose(out pos, out rot);
+            ApplyView(ref pos,rot);
             cam.transform.position = pos;
             cam.transform.rotation = rot;
         }
@@ -184,7 +224,7 @@ namespace GeneGearView
         {
             sceneRoot = new GameObject("SceneDetail");
             sceneRoot.transform.SetParent(transform);
-            SceneDetail3D.Build(sceneRoot.transform, sim.Rows, sim.Cols);
+            landscape.Build(sceneRoot.transform, sim.Rows, sim.Cols);
             MapStone(sceneRoot.transform.Find("PlatformBase"));
             MapStone(sceneRoot.transform.Find("PlatformSkirt"));
         }
@@ -298,6 +338,9 @@ namespace GeneGearView
             sceneTime += dt;
             if (IsExpanding && dt > 0) AdvanceExpansion(dt);
             view.Sync(sim, dt);
+            int threshold=PresentationOptions.Tier==0 ? 80 : PresentationOptions.Tier==1 ? 180 : 360;
+            crowded=view.Enemies.Count>=(crowded ? threshold*3/4 : threshold);
+            if(dt>0) poseFrame++;
             for (int i = retiring.Count - 1; i >= 0; i--)
             {
                 var rig = retiring[i];
@@ -309,13 +352,44 @@ namespace GeneGearView
                 Destroy(rig.gameObject);
             }
             health.Begin(Camera.main);
+            if (sim.Lab != null && sim.Lab.FieldReady) effects.BeginMassLabels(Camera.main);
             SyncModels(view.Units, unitModels, false);
+            shadowCells.Clear();
+            effects.PlaceDetonations();
             SyncModels(view.Enemies, enemyModels, true);
+            if (imageModels!=null) SyncSpatialModels();
             health.Flush();
             RefreshTiles();
             RefreshCursor();
             effects.Draw(dt,substep);
-            SceneDetail3D.Animate(sceneTime);
+            landscape.Animate(sceneTime);
+        }
+
+        TextMesh AddStatus(ModelRig3D model)
+        {
+            var go = new GameObject("Status");
+            go.transform.SetParent(transform,false);
+            var label = go.AddComponent<TextMesh>();
+            label.fontSize = 48;
+            label.characterSize = .026f;
+            label.anchor = TextAnchor.MiddleCenter;
+            label.alignment = TextAlignment.Center;
+            label.color = Color.white;
+            NoShadow(go);
+            labels.Add(model,label);
+            return label;
+        }
+
+        // Quality can change without the mesh switching between high and low detail.
+        // Only merge shadows of overlapping ordinary enemies. Selection keeps its own
+        // silhouette, and no change here affects visible geometry or picking.
+        bool EnemyShadow(EntityViewState s,bool low)
+        {
+            if (!low) return true;
+            if (PresentationOptions.Tier<2) return false;
+            if (s.Mass>=3 || s.Marked || s.Variant!=Strain.Base) return true;
+            var p=s.SmoothPos;
+            return shadowCells.Add(new Vector2Int(Mathf.RoundToInt(p.x*3),Mathf.RoundToInt(p.z*3)));
         }
 
         private void SyncModels(Dictionary<int, EntityViewState> states,
@@ -339,38 +413,47 @@ namespace GeneGearView
                 else retiring.Add(departing);
             }
 
+            int switches=24;
+            int stride=PresentationOptions.Tier==0 ? 4 : PresentationOptions.Tier==1 ? 3 : 2;
             foreach (var kv in states)
             {
                 var s = kv.Value;
+                bool focus=effects.SelectedId==s.Id && effects.SelectedEnemy==isEnemy;
+                bool low=crowded && isEnemy && !focus && s.HeadCount==0;
                 if (!models.TryGetValue(kv.Key, out var model))
                 {
-                    model = ModelFactory3D.BuildRig(s.DefId, s.Faction, isEnemy, s.HeadCount);
+                    model = ModelFactory3D.BuildRig(s.DefId, s.Faction, isEnemy, s.HeadCount,s.Variant);
                     model.transform.SetParent(transform, false);
                     model.transform.localScale = Vector3.one * s.Scale;
                     models[kv.Key] = model;
-                    var go = new GameObject("Status");
-                    go.transform.SetParent(transform,false);
-                    var label = go.AddComponent<TextMesh>();
-                    label.fontSize = 48;
-                    label.characterSize = .026f;
-                    label.anchor = TextAnchor.MiddleCenter;
-                    label.alignment = TextAlignment.Center;
-                    label.color = Color.white;
-                    NoShadow(go);
-                    labels.Add(model,label);
+                    if (low) model.Detail(s.DefId,s.Variant,true);
+                    else AddStatus(model);
                 }
+                else if (model.Reduced!=low && (focus || switches-- > 0))
+                    model.Detail(s.DefId,s.Variant,low);
+                if (isEnemy) model.CastShadow(EnemyShadow(s,low));
                 model.transform.SetPositionAndRotation(s.SmoothPos, Quaternion.Euler(0f, s.FacingYaw, 0f));
-                if (model.HeadCount != s.HeadCount) model.SetHeadCount(s.HeadCount, s.Animation.Time);
-                model.Sample(s.Animation);
+                if (s.HeadCount>0) model.SyncHeads(s);
+                // Preserve full-rate motion for selection, attacks, flinches and new arrivals.
+                // Position, picking, HP and the simulation always update at their original rates.
+                var pose=s.Animation;
+                if (!low || (s.Id+poseFrame)%stride==0 || pose.Spawn<1 || model.Current.Spawn<1 ||
+                    pose.AttackAge<.25f || pose.HitAge<.16f || Mathf.Abs(pose.Stun-model.Current.Stun)>.01f)
+                    model.Sample(pose);
                 var head = s.SmoothPos + model.LabelOffset*s.Scale;
-                health.Add(head, s.HpFrac, isEnemy, s.ShieldFrac);
-                if (effects.SelectedId < 0 && HoverRow >= 0 && HoverCol >= 0 &&
+                if (sim.Lab != null && sim.Lab.FieldReady)
+                    head = effects.ReserveStatus(s.Id,isEnemy,head);
+                if (!low || s.HpFrac<.999f || s.ShieldFrac>0 || s.Marked || s.Stunned)
+                {
+                    health.Add(head,s,s.ShowHand || s.Mass>=3 || focus && s.Mass>0);
+                }
+                if (!low && effects.SelectedId < 0 && HoverRow >= 0 && HoverCol >= 0 &&
                     (ViewState.CellToWorld(HoverRow,HoverCol,sim.Rows,sim.Cols)-s.TargetPos).sqrMagnitude < .45f)
                 {
-                    var text = labels[model];
+                    if (!labels.TryGetValue(model,out var text)) text=AddStatus(model);
                     s.ShowingLabel = true;
                     string state = s.StatusText;
-                    string caption = s.DisplayName+" "+s.Hp.ToString("0")+"/"+s.MaxHp.ToString("0")
+                    string caption = s.DisplayName+" "+BattleManual.HealthText(s.Hp,true)+"/"+BattleManual.HealthText(s.MaxHp,true)
                                    + (state.Length > 0 ? "\n"+state : "");
                     if (text.text != caption) text.text = caption;
                     float offset = s.ShieldFrac > 0 ? .29f : .22f;
@@ -395,6 +478,9 @@ namespace GeneGearView
 
         private void OnDestroy()
         {
+            StopAudio();
+            if (imageFriend) Destroy(imageFriend);
+            if (imageFoe) Destroy(imageFoe);
             effects?.Dispose();
             health?.Dispose();
             if (cursorMat != null) Destroy(cursorMat);

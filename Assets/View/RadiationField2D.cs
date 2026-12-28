@@ -97,10 +97,9 @@ namespace GeneGearView
             parameters.Clear();
             triangles.Clear();
             float extent = 4;
-            foreach (var unit in sim.Units)
-            foreach (var wave in unit.RadWaves)
+            void AddWave(RadianceWave wave)
             {
-                if (wave.Done || wave.MaxRadius <= RadianceWave.StartRadius) continue;
+                if (wave.Done || wave.MaxRadius <= RadianceWave.StartRadius) return;
                 var pulse = new RadiationWave2D(wave,sim.Rows,sim.Cols,substep);
                 float reach = Mathf.Max(Mathf.Abs(pulse.Center.x),Mathf.Abs(pulse.Center.y))+(float)wave.MaxRadius;
                 extent = Mathf.Max(extent,Mathf.Ceil(reach));
@@ -109,6 +108,8 @@ namespace GeneGearView
                 triangles.Add(i); triangles.Add(i+1); triangles.Add(i+2);
                 triangles.Add(i); triangles.Add(i+2); triangles.Add(i+3);
             }
+            foreach (var unit in sim.Units) foreach (var wave in unit.RadWaves) AddWave(wave);
+            foreach (var pulse in sim.HostileWaves) AddWave(pulse.Wave);
             if (positions.Count == 0)
             {
                 if (renderer && renderer.enabled) renderer.enabled = false;

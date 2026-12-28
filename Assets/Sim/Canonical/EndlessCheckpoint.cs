@@ -8,7 +8,11 @@ namespace GeneGearSim.Canonical
     {
         // After CompleteWave: rewards, repair and expansion are final. No live enemies,
         // pending spawns or open report. The new simulation already owns the rule tables.
-        const int BoundaryVersion = 2;
+        // Versions 4 and 5 have the same fields. Their next wave uses different gate rules.
+        // Only positions with independent edge settings need version 6. A single
+        // opening per node keeps the original layout and byte-for-byte replay.
+        const int BoundaryVersion = 6;
+        int CheckpointVersion => 2+FieldRevision;
 
         internal string CaptureBoundary(uint seed, int tick)
         {
@@ -17,10 +21,12 @@ namespace GeneGearSim.Canonical
             using (var buffer = new MemoryStream())
             using (var output = new BinaryWriter(buffer))
             {
-                output.Write(BoundaryVersion);
+                int schema=CheckpointVersion;
+                if (FieldRevision>=3 && (Units.Exists(u=>u.Sides!=null) || Bench.Exists(u=>u.Sides!=null))) schema=6;
+                output.Write(schema);
                 output.Write(seed);
                 output.Write(tick);
-                new BoundaryCodec(null,output).Transfer(this);
+                new BoundaryCodec(null,output,schema).Transfer(this);
                 return Convert.ToBase64String(buffer.ToArray());
             }
         }
@@ -33,7 +39,9 @@ namespace GeneGearSim.Canonical
                 using (var input = new BinaryReader(buffer))
                 {
                     int version = input.ReadInt32();
-                    if (!Endless || version < 1 || version > BoundaryVersion || input.ReadUInt32() != seed ||
+                    bool supported=Modern ? version==CheckpointVersion || FieldRevision==3 && version==6 : version<=2;
+                    if (!supported ||
+                        !Endless || version < 1 || version > BoundaryVersion || input.ReadUInt32() != seed ||
                         input.ReadInt32() != tick) return false;
                     new BoundaryCodec(input,null,version).Transfer(this);
                     return buffer.Position == buffer.Length && Core > 0 && ClearedWave > 0 &&
@@ -108,6 +116,29 @@ namespace GeneGearSim.Canonical
                 else { writer.Write(list.Count); foreach (var x in list) writer.Write(x); }
             }
 
+            void SideGates(CanonicalUnit u)
+            {
+                int mask=0;
+                if (!Reading && u.Sides!=null)
+                    for(int edge=0;edge<4;edge++) if (u.Sides[edge]!=null) mask|=1<<edge;
+                Field(ref mask);
+                if ((uint)mask>15 || (mask&(1<<u.Facing))!=0) throw new InvalidDataException();
+                if (mask==0) return;
+                if (Reading) u.Sides=new EdgePortal[4];
+                for(int edge=0;edge<4;edge++)
+                {
+                    if ((mask&(1<<edge))==0) continue;
+                    if (Reading) u.Sides[edge]=new EdgePortal { Node=u, Edge=(CellEdge)edge, Additional=true };
+                    var side=u.Sides[edge];
+                    int number=side.Number,flow=(int)side.SideFlow;
+                    Field(ref number); Field(ref flow); Field(ref side.SideRetune);
+                    if ((uint)number>MaxChannels || (uint)flow>(uint)GateFlow.Exit ||
+                        !(side.SideRetune>=0) || double.IsInfinity(side.SideRetune)) throw new InvalidDataException();
+                    side.Number=number;
+                    side.SideFlow=(GateFlow)flow;
+                }
+            }
+
             void Unit(CanonicalUnit u)
             {
                 Field(ref u.Id); Field(ref u.CardId); Field(ref u.Ability);
@@ -130,7 +161,7 @@ namespace GeneGearSim.Canonical
                 Field(ref u.CurveDrain); Field(ref u.SynergyLevel);
                 if (Reading)
                 {
-                    u.Def = GameData.Card(u.CardId) ?? throw new InvalidDataException();
+                    u.Def = Workshop.Card(u.CardId) ?? throw new InvalidDataException();
                     for (int n = WaveReport.CountFrom(reader); n > 0; n--)
                         u.ShieldSources.Add(reader.ReadInt32(),reader.ReadDouble());
                     for (int n = WaveReport.CountFrom(reader); n > 0; n--)
@@ -142,6 +173,33 @@ namespace GeneGearSim.Canonical
                     foreach (var p in u.ShieldSources) { writer.Write(p.Key); writer.Write(p.Value); }
                     writer.Write(u.MovePath.Count);
                     foreach (var p in u.MovePath) { writer.Write(p.Row); writer.Write(p.Col); }
+                }
+                if (version>=3)
+                {
+                    Strings(u.Parts); Field(ref u.Structure); Field(ref u.PlateUsed);
+                    Field(ref u.PlateRemaining); Field(ref u.SavedGuard);
+                    Field(ref u.Overloaded); Field(ref u.Fused); Field(ref u.Advancing); Field(ref u.FlipGuard);
+                    Field(ref u.VirusGuard); Field(ref u.Flipped); Field(ref u.Mutinied);
+                    Field(ref u.Genes); Field(ref u.Machines); Field(ref u.Lock); Field(ref u.Streak);
+                    Field(ref u.Exposure); Field(ref u.Instability); Field(ref u.NextPulse); Field(ref u.LastCombo);
+                    Field(ref u.RefugeUntil); Field(ref u.DormantUntil); Field(ref u.SymbiosisUntil);
+                    Field(ref u.NextNeutralize); Field(ref u.NextAbsorb); Field(ref u.Facing); Field(ref u.Channel); Field(ref u.RetuneAt);
+                    if (version>=4)
+                    {
+                        int mode=(int)u.Flow;
+                        Field(ref mode);
+                        if ((uint)mode>(uint)GateFlow.Exit || mode!=0 && u.Ability!="obs_node") throw new InvalidDataException();
+                        u.Flow=(GateFlow)mode;
+                        Field(ref u.ExitTurns);
+                        if ((uint)u.ExitTurns>3) throw new InvalidDataException();
+                    }
+                    Field(ref u.NextTransit); Field(ref u.ImageIntegrity); Field(ref u.ImageRecovery); Field(ref u.NextImageAttack);
+                    if (Reading && (u.Channel<0 || u.Channel>MaxChannels || u.Facing<0 || u.Facing>3))
+                        throw new InvalidDataException();
+                    if (version>=6 && u.Ability=="obs_node") SideGates(u);
+                    Items(u.Jobs,x=>{ Field(ref x.Product); Field(ref x.Remaining); Strings(x.Paid); });
+                    if (Reading && (!Workshop.Fits(u.Structure,u.Genes,u.Machines) ||
+                        u.Genes+u.Machines!=u.Parts.Count || u.Jobs.Count>3)) throw new InvalidDataException();
                 }
                 Items(u.RadWaves,x => {
                     Field(ref x.Row); Field(ref x.Col); Field(ref x.Age); Field(ref x.MaxRadius); Field(ref x.Duration); Field(ref x.TickTimer); Field(ref x.Damage);
@@ -169,6 +227,13 @@ namespace GeneGearSim.Canonical
                 Field(ref s.StatKills); Field(ref s.StatElites); Field(ref s.StatInherited); Field(ref s.StatModsInstalled); Field(ref s.StatPartsCollected);
                 Field(ref s.StatLeaks); Field(ref s.StatPrionsCleared); Field(ref s.StatVinesPurged); Field(ref s.StatWavesCleared);
                 Field(ref s.StatEnergyCollected); Field(ref s.StatWeakened);
+                if (version>=3)
+                {
+                    Field(ref s.OverloadDamage); Field(ref s.StatOverloads); Field(ref s.StatConversions); Field(ref s.StatBetrayals);
+                    Field(ref s.StatForges); Field(ref s.StatStrains); Field(ref s.StatStuns);
+                    Field(ref s.StatCrossings); Field(ref s.StatImages); Field(ref s.StatLinkedKills);
+                    Field(ref s.StatLostImages); Field(ref s.StatFlips); Field(ref s.ShardEdge); Field(ref s.PeakFieldLoad);
+                }
                 if (Reading)
                 {
                     CampaignSize(s.ClearedWave,true,true,out int rows,out int cols);
@@ -184,6 +249,12 @@ namespace GeneGearSim.Canonical
                     else writer.Write((int)x.Terrain);
                     Field(ref x.Prion); Field(ref x.Phase); Field(ref x.PrionBlockUntil);
                     Field(ref x.VineOwner); Field(ref x.VineSlow); Field(ref x.VineRegen);
+                    if (version>=3)
+                    {
+                        Field(ref x.Shard); Field(ref x.Chirality); Field(ref x.Rekindle); Field(ref x.RustUntil);
+                        Field(ref x.JamUntil); Field(ref x.OutpostUntil); Field(ref x.BlightLayers);
+                        if (Reading && (x.Shard<0 || x.Shard>4)) throw new InvalidDataException();
+                    }
                 }
                 foreach (var slot in s.Cards)
                 {
@@ -241,6 +312,13 @@ namespace GeneGearSim.Canonical
                     s.spawnPulseSet.Clear();
                     s.spawnPulseSet.UnionWith(s.SpawnPulseIds);
                     s.reports.AddRange(WaveReport.Unpack(reader.ReadString()));
+                    if (s.Modern)
+                    {
+                        foreach(var node in s.Units)
+                            if (node.Alive && node.Ability=="obs_node" && !s.ValidChannels(node))
+                                throw new InvalidDataException();
+                        s.RefreshNetwork(0); s.SyncCopies();
+                    }
                 }
                 else writer.Write(WaveReport.Pack(s.reports));
                 // SoundEvents and Presented are transient output. Never play old cues on resume.

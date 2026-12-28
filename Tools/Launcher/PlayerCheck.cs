@@ -18,8 +18,17 @@ public sealed class PlayerCheck : MonoBehaviour
 
     private IEnumerator Start()
     {
+        double first=Time.realtimeSinceStartupAsDouble;
         for (int i = 0; i < 12; ++i) yield return null;
         yield return new WaitForEndOfFrame();
+        double steady=Time.realtimeSinceStartupAsDouble;
+        using (var process=System.Diagnostics.Process.GetCurrentProcess())
+        {
+            var elapsed=(DateTime.UtcNow-process.StartTime.ToUniversalTime()).TotalMilliseconds;
+            Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "Launcher timing processMs={0:F1} firstMs={1:F1} steadyMs={2:F1} brightness={3} version={4}",
+                elapsed,first*1000,steady*1000,DisplayBrightness.Read(),Application.version));
+        }
         bool ready = Camera.main != null && GameObject.Find("BoardView3D") == null &&
                      GameObject.Find("FactionLogo_plant") != null &&
                      GameObject.Find("FactionLogo_chaos") != null && GameObject.Find("UIDocument") != null;

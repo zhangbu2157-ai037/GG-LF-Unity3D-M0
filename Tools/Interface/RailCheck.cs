@@ -149,9 +149,13 @@ public sealed partial class GameBootstrap
         battleStarted = false;
         enabled = false;
         NewGame("chaos",endless:true);
+        ok &= CameraChecks();
+        board.ZoomAt(new Vector2(640,360),4);
+        board.UpdateView(1,false);
         sim.ExpandBoardTo(7,9);
         board.Refresh(.01f);
         board.FinishExpansion();
+        ok &= board.Magnification==1 && !board.MovingCamera;
         hudTimer=1;
         UpdateHud();
         Wheel(20);
@@ -164,6 +168,40 @@ public sealed partial class GameBootstrap
         if (File.Exists("Heads.flag")) yield return PreviewHeads();
         Debug.Log("CHECK rail="+ok);
         Application.Quit(ok ? 0 : 4);
+    }
+
+    bool CameraChecks()
+    {
+        Physics.SyncTransforms();
+        var cam=Camera.main;
+        int count=run.commands.Count;
+        var home=cam.transform.position;
+        var anchor=ViewState.CellToWorld(2,4,sim.Rows,sim.Cols);
+        Vector2 ScreenAt(Vector3 p) => cam.WorldToScreenPoint(p);
+        Vector2 focus=ScreenAt(anchor);
+        var ui=cardRail.contentViewport.worldBound.center;
+        var deck=new Vector2(ui.x*Screen.width/areaA.panel.visualTree.layout.width,
+            Screen.height-ui.y*Screen.height/areaA.panel.visualTree.layout.height);
+        bool result=!ZoomBoard(deck,1) && !board.MovingCamera && ZoomBoard(focus,4);
+        board.UpdateView(.03f,false);
+        result &= board.MovingCamera && board.Magnification>1 && Vector2.Distance(focus,ScreenAt(anchor))<.4f;
+        var atPress=cam.transform.position;
+        board.UpdateView(.1f,true);
+        result &= atPress==cam.transform.position;
+        board.UpdateView(1,false);
+        var to=focus+new Vector2(25,-18);
+        board.DragView(focus,to);
+        board.UpdateView(1,false);
+        result &= Vector2.Distance(ScreenAt(anchor),to)<.4f && board.PickTile(to,out var r,out var c) && r==2 && c==4;
+        float zoom=board.Magnification;
+        MoveFingers(to-Vector2.right*35,to+Vector2.right*35,to-Vector2.right*84,to+Vector2.right*84);
+        board.UpdateView(1,false);
+        result &= board.Magnification>zoom && Vector2.Distance(ScreenAt(anchor),to)<.4f && count==run.commands.Count;
+        board.FitView();
+        board.UpdateView(1,false);
+        result &= board.Magnification==1 && Vector3.Distance(home,cam.transform.position)<.001f;
+        Debug.Log($"CAMERA check={result} zoom={zoom} UI={deck} commands={run.commands.Count-count}");
+        return result;
     }
 
     bool pickupOk;
@@ -202,6 +240,13 @@ public sealed partial class GameBootstrap
         BattleMouse(Point(2,4,1.38f),false);
         pickupOk = sim.Motes.Count==1 && sim.StatEnergyCollected>before;
         Debug.Log("Mouse sweep="+pickupOk);
+        BattleTouch(7,Point(3,2),TouchPhase.Began,false);
+        yield return null;
+        BattleTouch(7,Point(2,5,1.38f),TouchPhase.Moved,true);
+        yield return null;
+        BattleTouch(7,Point(3,2),TouchPhase.Ended,false);
+        pickupOk &= sim.Motes.Count==1 && !HasSelection && sim.Units.Count==2;
+        Debug.Log("Mixed UI and field multi-touch cancelled="+pickupOk);
         BattleTouch(1,Point(3,2),TouchPhase.Began,false);
         yield return null;
         BattleTouch(1,Point(2,5,1.38f),TouchPhase.Moved,false);
@@ -247,7 +292,9 @@ public sealed partial class GameBootstrap
         yield return RailShot("Pinned");
         selectedCard = null;
         Click(Point(3,5));
-        pickupOk &= pinned && selectedEnemy!=null;
+        bool inspectedEnemy=pinned && selectedEnemy!=null && run.commands.Count==beforeClick && u.MoveDuration==0;
+        Debug.Log("Enemy inspection before movement="+inspectedEnemy);
+        pickupOk &= inspectedEnemy;
         Click(Point(2,4));
         pickupOk &= !pinned && !HasSelection;
         Click(Point(3,2));
@@ -283,6 +330,18 @@ public sealed partial class GameBootstrap
         BattleMouse(Point(3,4),false,false,true);
         pickupOk &= squad.Count==0 && run.commands.Count==commands+2 && run.commands[commands].action==CampaignRun.Action.Move;
         Debug.Log($"Group order and filter={pickupOk} orders={run.commands.Count-commands}");
+        // Reuse the same screen coordinates on a clean field, with no enemy or card under the cursor.
+        NewGame("chaos",endless:true);
+        var lone=Place("ark_infantry",2,2,0);
+        for(int i=0;i<16;i++) board.Refresh(.05f);
+        selectedCard=null;
+        yield return null;
+        Click(Point(2,2));
+        int single=run.commands.Count;
+        Click(Point(2,3));
+        pickupOk &= !HasSelection && run.commands.Count==single+1 && run.commands[single].action==CampaignRun.Action.Move &&
+            run.commands[single].id==lone.Id && lone.MoveDuration>0;
+        Debug.Log("Empty ground direct order="+pickupOk);
     }
 
     IEnumerator PreviewHeads()

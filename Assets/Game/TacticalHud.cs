@@ -132,7 +132,8 @@ public sealed partial class GameBootstrap
     void RefreshProtocol()
     {
         accent = ProtocolColor(currentFaction);
-        protocolName.text = GameData.Faction(currentFaction).Name;
+        protocolName.text = BattleTitle;
+        UpdateLabLayout();
         protocolName.style.color = accent;
         protocolMark.MarkDirtyRepaint();
         deckHeader.style.borderTopColor = accent;
@@ -221,9 +222,10 @@ public sealed partial class GameBootstrap
         coreBar.style.backgroundColor = coreValue.style.color = hp < .3f ? Coral : Mint;
         killsValue.text = sim.StatKills.ToString();
         bool prep = sim.Phase == SimPhase.Prep && !board.IsExpanding;
-        phaseValue.text = board.IsExpanding ? "地图扩张中" : prep ? $"备战  {Mathf.CeilToInt((float)sim.PrepRemaining)} 秒" :
+        phaseValue.text = board.IsExpanding ? "地图扩张中" : prep ? run.spatialLab ? "自由备战" : $"备战  {Mathf.CeilToInt((float)sim.PrepRemaining)} 秒" :
             run.Active ? "交战中" : sim.Phase == SimPhase.Won ? "防守成功" : "核心失守";
         phaseValue.style.color = prep ? accent : Color.white;
-        phaseKey.text = prep ? "空格  提前开波" : "";
+        phaseKey.text = prep ? run.spatialLab ? "空格  开始实验" : "空格  提前开波" : "";
+        RefreshLab();
     }
 }

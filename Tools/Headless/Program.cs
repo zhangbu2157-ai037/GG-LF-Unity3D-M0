@@ -51,7 +51,7 @@ internal static class Program
     }
 
     // Shared by the deterministic regression and the Windows combat probe.
-    public static void IssueOrders(CampaignRun run, string strategy)
+    public static void IssueOrders(CampaignRun run, string strategy, bool equip = true)
     {
         var sim = run.Sim;
         string id = run.faction;
@@ -117,7 +117,7 @@ internal static class Program
                         if (row >= sim.Rows / 2 || id != "plant" || col > 1)
                             placed = run.Issue(CampaignRun.Action.Deploy, row, col, card:shooter);
             }
-            if (sim.Warehouse.Count > 0)
+            if (equip && sim.Warehouse.Count > 0)
                 foreach (var u in sim.Units)
                     if (run.Issue(CampaignRun.Action.Equip, u.Row, u.Col, card:sim.Warehouse[0])) break;
         }

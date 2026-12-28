@@ -38,6 +38,13 @@ public sealed class FactionWall3D : MonoBehaviour
 
     public string HoveredFaction { get; private set; }
     public bool HoveredUnlocked { get; private set; }
+    public float Residue { get; private set; }
+
+    public void SetResidue(float amount)
+    {
+        Residue=Mathf.Clamp01(amount);
+        foreach (var logo in logos) logo.Mat.SetFloat("_Blight",Residue);
+    }
 
     // 选择界面相机位姿：正对石墙，按宽高比保证 1 行 4 列完整入画（移动端竖屏自动拉远）
     public static void SelectCameraPose(Camera cam, out Vector3 pos, out Quaternion rot)
@@ -111,6 +118,7 @@ public sealed class FactionWall3D : MonoBehaviour
             var center = new Vector3(FaceX + 0.02f, LogoY, z);
 
             var mat = new Material(Resources.Load<Shader>("Insignia"));
+            mat.SetFloat("_Patina",i*1.62f);
             mat.mainTexture = GlyphTexture(def != null ? def.Symbol : id);
             mat.color = GrayColor;
             mat.renderQueue = 3200;

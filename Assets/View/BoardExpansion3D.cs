@@ -41,6 +41,7 @@ namespace GeneGearView
             var cam = Camera.main.transform;
             startCamera = cam.position;
             startRotation = cam.rotation;
+            FitView(true);
             BattleCameraPose(out endCamera,out endRotation);
             var scene = sceneRoot.transform;
             foundation = scene.Find("PlatformBase");

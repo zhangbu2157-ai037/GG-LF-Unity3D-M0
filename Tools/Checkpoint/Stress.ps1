@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Unity)
+param([string]$Unity,[switch]$All)
 
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
@@ -13,5 +13,5 @@ Write-Output $stage
 $files = (Get-ChildItem -LiteralPath "$project/Assets/Sim" -Recurse -Filter '*.cs').FullName
 & "$mono/bin/mono.exe" "$mono/lib/mono/4.5/csc.exe" /nologo /optimize+ "/out:$stage/Batch.exe" $files "$PSScriptRoot/Stress.cs"
 if ($LASTEXITCODE) { throw 'Headless compilation failed' }
-& "$mono/bin/mono.exe" "$stage/Batch.exe" | Tee-Object -FilePath "$stage/Stress.log"
+& "$mono/bin/mono.exe" "$stage/Batch.exe" ([int]$All.IsPresent) | Tee-Object -FilePath "$stage/Stress.log"
 if ($LASTEXITCODE) { throw 'Checkpoint stress failed' }

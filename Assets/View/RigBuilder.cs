@@ -6,7 +6,7 @@ namespace GeneGearView
     internal enum JointMotion
     {
         Anchor, Stem, Hull, Thorax, Float, Crown, Petal, Branch, Bud, Spore, Jaw, Trap, Recoil, Shield,
-        Orbit, Rotor, Pump, Tendril, UpperLeg, LowerLeg, Foot, Arm, Forearm, Lens, Hammer
+        Orbit, Rotor, Pump, Tendril, UpperLeg, LowerLeg, Foot, Arm, Forearm, Lens, Hammer, Wing
     }
 
     // 支点使用网格坐标。绑定姿势下各骨骼轴与模型轴一致，局部 +Z 是前方。

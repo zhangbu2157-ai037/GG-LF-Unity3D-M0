@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "nextLawn": 5,
+  "activeId": "fixture-B",
+  "saves": [
+    {
+      "id": "fixture-A",
+      "name": "石榴",
+      "lawn": 3,
+      "createdAt": 112200,
+      "updatedAt": 112200,
+      "progress": {
+        "best": {},
+        "wins": {
+          "plant": 1
+        },
+        "waves": {
+          "plant": 6
+        },
+        "fails": {}
+      },
+      "runs": {}
+    },
+    {
+      "id": "fixture-B",
+      "name": "云杉 09",
+      "lawn": 4,
+      "createdAt": 224400,
+      "updatedAt": 224400,
+      "progress": {
+        "best": {
+          "plant": 1090,
+          "third": 780,
+          "chaos": 12005
+        },
+        "wins": {
+          "plant": 3,
+          "human": 2,
+          "third": 1
+        },
+        "waves": {
+          "plant": 10,
+          "chaos": 23
+        },
+        "fails": {
+          "chaos": 2
+        }
+      },
+      "runs": {
+        "chaos": {
+          "factionId": "chaos",
+          "wave": 19,
+          "phase": "wave",
+          "savedAt": 335500
+        }
+      }
+    }
+  ]
+}

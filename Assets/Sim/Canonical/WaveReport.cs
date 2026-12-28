@@ -27,6 +27,14 @@ namespace GeneGearSim.Canonical
         public double Repair { get; private set; }
         public int Kills { get; private set; }
         public bool Lost { get; private set; }
+        public SpatialReport Spatial { get; private set; }
+        public FieldReport Field { get; private set; }
+        double peak,spent;
+        internal void Load(double rate,double dt)
+        {
+            peak=Math.Max(peak,rate);
+            spent+=rate*dt;
+        }
         readonly double start;
         readonly int previousKills;
 
@@ -83,6 +91,8 @@ namespace GeneGearSim.Canonical
             EndEnergy = sim.Energy;
             Repair = repair;
             Kills = sim.StatKills - previousKills;
+            Spatial = sim.Lab?.Wave.Snapshot();
+            if (sim.Modern) Field=new FieldReport(sim,peak,spent);
             CountUnits(sim,Surviving);
             foreach (var e in sim.Enemies) if (e.Alive) Count(Remaining,e.TypeId);
         }

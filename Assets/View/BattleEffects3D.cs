@@ -6,7 +6,7 @@ using GeneGearSim.Canonical;
 namespace GeneGearView
 {
     // Shared geometry for bursts and markers, with one coherent 2D field for all radiation waves.
-    internal sealed class BattleEffects3D
+    internal sealed partial class BattleEffects3D
     {
         readonly CanonicalSimulation sim;
         readonly Dictionary<int, ModelRig3D> units, enemies;
@@ -21,6 +21,7 @@ namespace GeneGearView
             public BattleCue cue;
             public Vector3 origin, end;
             public float age;
+            public int sparks;
         }
         readonly List<Burst> bursts = new List<Burst>();
         readonly Dictionary<int, Vector3> origins = new Dictionary<int, Vector3>();
@@ -35,6 +36,16 @@ namespace GeneGearView
         static readonly Color Mint = new Color(.16f,1,.64f);
         Vector3 right, up, forward;
         float clock;
+        bool compactRings;
+
+        // Keep every hit, muzzle flash, projectile, hostile boundary and interaction marker.
+        // Only secondary sparks share a budget. Reserve slots for their entire lifetime to
+        // prevent a paused burst or a burst underneath a new volley from changing shape.
+        static int ExtraSparks(BattleCueType type) =>
+            type == BattleCueType.Launch || type == BattleCueType.Impact ||
+            type == BattleCueType.Beam || type == BattleCueType.Pulse ||
+            type == BattleCueType.Remains || type == BattleCueType.Cleanse ? 7 :
+            type == BattleCueType.Acid ? 4 : 0;
         public int SelectedId = -1;
         public IReadOnlyList<int> Squad;
         public bool SelectedEnemy, Pinned;
@@ -79,12 +90,32 @@ namespace GeneGearView
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             sim.Presented += Queue;
+            if (sim.Lab!=null || sim.Modern) InitSpatialEffects(parent);
         }
 
-        void Queue(BattleCue cue) { pending.Add(cue); }
+        // A fuse can cross the board and die between two renders. ViewState already
+        // discarded it, but the last visible rig still plays its retirement pose.
+        readonly List<int> detonations = new List<int>();
+        void Queue(BattleCue cue)
+        {
+            if (cue.EnemySource && !cue.FromImage && cue.BlastRadius>0) detonations.Add(pending.Count);
+            pending.Add(cue);
+        }
+
+        internal void PlaceDetonations()
+        {
+            foreach (int index in detonations)
+            {
+                var cue=pending[index];
+                if (enemies.TryGetValue(cue.Source,out var model))
+                    model.transform.position=new Vector3((float)cue.X,0f,(float)cue.Z);
+            }
+            detonations.Clear();
+        }
         public void Dispose()
         {
             sim.Presented -= Queue;
+            if (sim.Lab!=null || sim.Modern) DisposeSpatialEffects();
             radiation.Dispose();
             Object.Destroy(mesh);
             Object.Destroy(material);
@@ -140,7 +171,7 @@ namespace GeneGearView
         {
             Vector3 x = upright ? right : Vector3.right, y = upright ? up : Vector3.forward;
             Vector3 prev = p + x * radius;
-            int count = upright ? 24 : 48;
+            int count = compactRings ? (upright ? 12 : 24) : (upright ? 24 : 48);
             for (int i = 1; i <= count; i++)
             {
                 float a = i * (2 * Mathf.PI / count);
@@ -153,8 +184,9 @@ namespace GeneGearView
         }
 
         static float Lifetime(BattleCueType type) =>
+            type == BattleCueType.NodeHit ? .18f :
             type == BattleCueType.Heal || type == BattleCueType.Shield ? .52f :
-            type == BattleCueType.Acid ? .32f : .22f;
+            type>=BattleCueType.Remains ? .53f : type == BattleCueType.Acid ? .32f : .22f;
 
         void DrawLink(Burst b, float t)
         {
@@ -170,16 +202,28 @@ namespace GeneGearView
                     Color tint = arc ? Ice : Acid;
                     tint.a = fade;
                     var last = from;
+                    bool gate = !arc && b.cue.ThroughGate;
+                    var entrance = new Vector3((float)b.cue.AimX,.55f,(float)b.cue.AimZ);
+                    var exit = new Vector3(b.cue.ExitX,.55f,b.cue.ExitZ);
+                    var shift = new Vector3((float)(b.cue.X-b.cue.AimX),0,(float)(b.cue.Z-b.cue.AimZ));
+                    if (gate)
+                    {
+                        Ring(entrance,.16f,.035f,Ice,true);
+                        Ring(exit,.16f,.035f,Ice,true);
+                    }
                     for (int i=1; i<=8; i++)
                     {
-                        float u = i*.125f;
-                        var p = Vector3.Lerp(from,to,u);
+                        float u = gate ? ((i-1)%4+1)*.25f : i*.125f;
+                        if (gate && i==5) last=exit;
+                        var p = gate ? (i<=4 ? Vector3.Lerp(from,entrance,u) : Vector3.Lerp(exit,to,u)) :
+                            Vector3.Lerp(from,to,u);
+                        if (!gate && !arc) p+=shift*(u*u-u);
                         if (i < 8)
                             p += arc ? up*(.085f*Mathf.Sin(i*17+b.cue.Target+Mathf.Floor(t*5))) +
                                 right*(.046f*Mathf.Cos(i*11+b.cue.Source)) : Vector3.up*(1.48f*u*(1-u));
                         Line(last,p,(arc ? .064f : .087f)*fade,tint);
                         if (arc) Line(last,p,.021f*fade,Color.white);
-                        else if (i%2 == 0) Star(p-Vector3.up*t*.14f,.065f*fade,tint);
+                        else if (i%2 == 0 && i/2<=b.sparks) Star(p-Vector3.up*t*.14f,.065f*fade,tint);
                         last = p;
                     }
                     Star(to,.17f*fade,tint);
@@ -216,6 +260,12 @@ namespace GeneGearView
         {
             var cue = b.cue;
             float t = b.age / Lifetime(cue.Type);
+            if (cue.Type==BattleCueType.NodeHit)
+            {
+                Star(b.end,.138f*(1-t),Ice);
+                return;
+            }
+            if (cue.Type>=BattleCueType.Remains) { FieldBurst(b,t); return; }
             if (cue.Type == BattleCueType.Arc || cue.Type == BattleCueType.Pierce ||
                 cue.Type == BattleCueType.Shield || cue.Type == BattleCueType.Heal || cue.Type == BattleCueType.Acid)
             {
@@ -228,28 +278,50 @@ namespace GeneGearView
             if (cue.Type == BattleCueType.Beam)
             {
                 at = b.end;
-                c = Laser;
-                if (units.TryGetValue(cue.Source, out var rig)) b.origin = rig.Emitter(cue.Card);
+                c = cue.Hostile ? RustBeam : Laser;
+                if (!cue.FromImage && (cue.EnemySource ? enemies : units).TryGetValue(cue.Source, out var rig)) b.origin = rig.Emitter(cue.Card);
                 Line(b.origin,at,.13f*(1-t),new Color(.72f,.15f,1,.4f));
-                Line(b.origin,at,.055f*(1-t),Laser);
+                Line(b.origin,at,.055f*(1-t),c);
                 Line(b.origin,at,.024f*(1-t),Color.white);
-                Star(b.origin,.14f*(1-t),Laser);
+                Star(b.origin,.14f*(1-t),c);
             }
             else if (cue.Type == BattleCueType.Pulse)
             {
-                c = Ice;
-                Line(at,b.end-Vector3.up*.45f,.065f*(1-t),c);
+                if (cue.BlastRadius>0)
+                {
+                    // The enemy may have crossed a gate and disappeared since its last pose.
+                    at=b.end;
+                    var center=at-Vector3.up*.45f;
+                    float radius=(cue.BlastRadius+.5f)*(1-(1-t)*(1-t));
+                    if (cue.FromImage)
+                    {
+                        Ring(center,radius,.046f*(1-t),Fade(Violet,1-t),false);
+                        Ring(center,radius*.75f,.022f*(1-t),Fade(Ice,1-t),false);
+                    }
+                    else
+                    {
+                        Ring(center,radius,.10f*(1-t),Fade(Warning,1-t),false);
+                        Line(center,at+Vector3.up*(.45f*t),.24f*(1-t),Fade(Gold,1-t));
+                    }
+                }
+                else
+                {
+                    c = Ice;
+                    Line(at,b.end-Vector3.up*.45f,.065f*(1-t),c);
+                }
             }
             else if (cue.Type == BattleCueType.Impact) at = b.end;
             else if (cue.Type == BattleCueType.Launch && !organic)
             {
-                if (units.TryGetValue(cue.Source, out var gun)) at = gun.Emitter(cue.Card);
-                var dir = gun ? gun.transform.forward : Vector3.right;
+                if ((cue.EnemySource ? enemies : units).TryGetValue(cue.Source, out var gun)) at = gun.Emitter(cue.Card);
+                var dir=new Vector3((float)cue.AimX-at.x,0,(float)cue.AimZ-at.z).normalized;
+                if (dir.sqrMagnitude<.01f) dir=gun ? gun.transform.forward : Vector3.right;
                 Line(at,at+dir*.34f*(1-t),.085f*(1-t),Gold);
                 Line(at,at+dir*.22f*(1-t),.035f*(1-t),Color.white);
             }
+            if (cue.Hostile) c=RustBeam;
             Star(at,.16f*(1-t),c);
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < b.sparks; i++)
             {
                 float angle = i * 2.4f;
                 var v = (right*Mathf.Cos(angle)+up*Mathf.Sin(angle))*(.23f+.045f*(i%4));
@@ -267,36 +339,61 @@ namespace GeneGearView
             clock += dt;
             right = cam.transform.right; up = cam.transform.up; forward = cam.transform.forward;
             vertices.Clear(); colors.Clear(); indices.Clear();
+            int tier = PresentationOptions.Tier;
+            int freeSparks = !PresentationOptions.Sparks ? 0 : tier == 0 ? 42 : tier == 1 ? 126 : 252;
+            compactRings = tier == 0 || enemies.Count >= (tier == 1 ? 180 : 360) ||
+                pending.Count + bursts.Count >= (tier == 1 ? 48 : 96);
+            foreach (var entry in units)
+                if (entry.Value.Current.Assembly<1) AssemblyLight(entry.Value);
+            DrawVines();
+            DrawNodeLinks();
+            if (sim.Lab != null) DrawSpatialEffects(dt);
+            if (sim.Modern) DrawField();
             if (RippleRows || RippleCols)
                 for (int side = -1; side <= 1; side += 2)
                 {
                     if (RippleRows) DrawWake(Vector3.forward*side, Vector3.right, sim.Rows*.5f, sim.Cols);
                     if (RippleCols) DrawWake(Vector3.right*side, Vector3.forward, sim.Cols*.5f, sim.Rows);
                 }
-            for (int i = bursts.Count-1; i >= 0; i--)
+            int remaining = 0;
+            for (int i = 0; i < bursts.Count; i++)
             {
                 var b = bursts[i];
                 b.age += dt;
-                if (b.age >= Lifetime(b.cue.Type)) bursts.RemoveAt(i);
-                else bursts[i] = b;
+                if (b.age >= Lifetime(b.cue.Type)) continue;
+                freeSparks -= b.sparks;
+                bursts[remaining++] = b;
             }
+            if (remaining < bursts.Count) bursts.RemoveRange(remaining,bursts.Count-remaining);
             foreach (var cue in pending)
             {
                 var pos = new Vector3((float)cue.X,.55f,(float)cue.Z);
                 var origin = new Vector3((float)cue.FromX,.55f,(float)cue.FromZ);
-                if ((cue.EnemySource ? enemies : units).TryGetValue(cue.Source,out var rig))
+                if (!cue.FromImage && (cue.EnemySource ? enemies : units).TryGetValue(cue.Source,out var rig))
                 {
-                    if (cue.Type == BattleCueType.Launch && rig.HeadCount > 0) rig.FireHead(cue.Head);
+                    if (cue.Type==BattleCueType.Launch || cue.Type==BattleCueType.Beam ||
+                        cue.Type==BattleCueType.Acid || cue.Type==BattleCueType.Arc && !cue.EnemySource)
+                        rig.AimAt(new Vector3((float)cue.AimX,.55f,(float)cue.AimZ),cue.Head);
                     origin = cue.EnemySource && cue.Type == BattleCueType.Arc
                         ? rig.HitPoint : rig.Emitter(cue.Card,cue.Head);
                 }
                 if (cue.Type == BattleCueType.Launch)
                     origins[cue.Projectile] = positions[cue.Projectile] = origin;
                 bool ally = cue.Type == BattleCueType.Shield || cue.Type == BattleCueType.Heal ||
-                    cue.Type == BattleCueType.Acid;
-                if (cue.Type != BattleCueType.Launch && cue.Type != BattleCueType.Pulse &&
-                    (ally ? units : enemies).TryGetValue(cue.Target,out var target)) pos = target.HitPoint;
-                bursts.Add(new Burst { cue = cue, origin = origin, end = pos });
+                    cue.Type == BattleCueType.Acid || cue.Type==BattleCueType.Alert ||
+                    cue.Type==BattleCueType.Inherit && cue.Card!="mod_forger" ||
+                    cue.Type==BattleCueType.Vine && cue.EnemySource;
+                if (cue.Hostile) ally=cue.Type!=BattleCueType.Heal;
+                if (!cue.AtImage && !cue.FromImage && cue.Type!=BattleCueType.Launch && cue.Type!=BattleCueType.Pulse &&
+                    (ally ? units : enemies).TryGetValue(cue.Target,out var target))
+                {
+                    // Preserve the collision point even if the target moved or was teleported in a later tick.
+                    var socket=target.HitPoint;
+                    if ((socket.x-pos.x)*(socket.x-pos.x)+(socket.z-pos.z)*(socket.z-pos.z)<.4f) pos=socket;
+                }
+                int sparks = Mathf.Clamp(freeSparks,0,ExtraSparks(cue.Type));
+                freeSparks -= sparks;
+                bursts.Add(new Burst { cue = cue, origin = origin, end = pos, sparks = sparks });
             }
             pending.Clear();
             foreach (var pool in sim.AcidCells)
@@ -334,23 +431,26 @@ namespace GeneGearView
                     point = Vector3.MoveTowards(last,point,dt*6f);
                 positions[p.Id] = point;
                 bool plant = GameData.Card(p.SourceCard)?.Faction == "plant";
-                Line(point-dir*Mathf.Min(travel,plant ? .24f : .42f),point,plant ? .06f : .036f,plant ? Lime : Gold);
+                Line(point-dir*Mathf.Min(travel,plant ? .24f : .42f),point,plant ? .06f : .036f,p.Rogue!=null ? RustBeam : plant ? Lime : Gold);
                 if (plant)
                 {
-                    Ring(point,.067f,.08f,Lime,true);
+                    Ring(point,.067f,.08f,p.Rogue!=null ? RustBeam : Lime,true);
                     Star(point+up*.02f-right*.02f,.05f,Color.white);
                 }
-                else Star(point,.068f,Gold);
+                else Star(point,.068f,p.Rogue!=null ? RustBeam : Gold);
             }
             expired.Clear();
             foreach (var id in positions.Keys) if (!live.Contains(id)) expired.Add(id);
             foreach (var id in expired) { origins.Remove(id); positions.Remove(id); }
 
             radiation.Draw(sim,substep);
+            if (sim.Outside) DrawHostileWaves(substep);
             foreach (var enemy in sim.Enemies)
                 if (enemy.Alive && enemy.MarkTimer > 0 && enemies.TryGetValue(enemy.Id,out var rig))
                 {
                     var pos = rig.transform.position+rig.LabelOffset+Vector3.up*.24f;
+                    if (massAnchors != null && massAnchors.TryGetValue(enemy.Id,out var anchor))
+                        pos = anchor+right*.23f+up*.2f;
                     Ring(pos,.115f,.024f,Laser,true);
                     Line(pos-right*.16f,pos+right*.16f,.019f,Laser);
                     Line(pos-up*.16f,pos+up*.16f,.019f,Laser);

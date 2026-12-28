@@ -59,6 +59,16 @@ namespace GeneGearView
                 case "chaos_singularity_device":  return new(8.1f,.14f,.17f,.64f,.92f,.35f);
                 case "chaos_curvature_collector": return new(7.2f,.18f,.29f,.75f,.65f,.40f);
 
+                case "gene_lab":         return new(7.8f,.24f,.08f,.72f,.62f,.50f);
+                case "silicon_foundry":  return new(8.2f,.13f,.19f,.93f,.84f,.38f);
+                case "parasite":         return new(5.9f,.32f,0,1.11f,1.18f,.86f,.74f);
+                case "fission":          return new(4.5f,.35f,0,1.17f,.86f,.96f,1.21f);
+                case "mimic":            return new(7.3f,.24f,.27f,.9f,1f,.83f);
+                case "commander":        return new(6.9f,.2f,0,.73f,.77f,.63f,.7f);
+                case "capacitor":        return new(5.6f,.3f,0,1.12f,1.33f,.45f,1.25f);
+                case "mender":           return new(6.3f,.28f,.22f,.88f,.71f,.78f);
+                case "shade":            return new(8f,.14f,0,1.35f,1.2f,.93f,.96f);
+                case "wing":             return new(5.3f,.37f,.12f,1.2f,1.08f,.81f,1.13f);
                 case "crawler":          return new(4.4f, .43f, 0,   1.23f, .82f,1.00f,1.18f);
                 case "biter":            return new(4.9f, .38f, 0,   1.10f,1.11f, .86f,1.05f);
                 case "gearhost":         return new(5.8f, .28f, .17f, .91f, .94f, .62f, .94f);

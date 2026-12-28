@@ -35,9 +35,10 @@ public sealed partial class GameBootstrap
             return;
         }
         Application.runInBackground = true;
+        Application.logMessageReceived+=(m,t,k)=>{ if(k==LogType.Exception) Application.Quit(7); };
         QualitySettings.vSyncCount = 0;
         Application.targetFrameRate = -1;
-        var game = FindFirstObjectByType<GameBootstrap>();
+        var game = FindAnyObjectByType<GameBootstrap>();
         game.StartCoroutine(game.ProbeCampaign());
     }
 
@@ -70,14 +71,15 @@ public sealed partial class GameBootstrap
     IEnumerator ProbeCampaign()
     {
         for (int i=0; i<24; i++) yield return null;
-        enabled = false;
-        screen = UiScreen.Battle;
-        ApplyBattleUiOpacity(1);
-        Debug.Log($"COMBAT Unity={Application.unityVersion} gpu={SystemInfo.graphicsDeviceName} {Screen.width}x{Screen.height} quality={QualitySettings.GetQualityLevel()}");
+        EnterBenchmarkScene();
+        if (Screen.width!=1280 || Screen.height!=720) { Application.Quit(8); yield break; }
+        Debug.Log($"COMBAT Unity={Application.unityVersion} gpu={SystemInfo.graphicsDeviceName} {Screen.width}x{Screen.height} quality={QualitySettings.GetQualityLevel()} tier={GeneGearView.PresentationOptions.Tier} rules={run.rules} brightness=50 title=hidden");
         foreach (bool dense in new[] {false,true})
         {
             battleStarted = false;
             if (!NewGame(dense ? "chaos" : "human",endless:dense)) { Application.Quit(2); yield break; }
+            if (!run.Modern || run.seed!=42 || !board.gameObject.activeInHierarchy) { Application.Quit(9); yield break; }
+            Relight(50);
             if (dense) DenseSetup();
             battleStarted = !dense;
             for (int i=0; i<60; i++) { board.Refresh(.016f); yield return null; }
@@ -133,6 +135,9 @@ public sealed partial class GameBootstrap
                 Application.Quit(4);
                 yield break;
             }
+            if (!dense)
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(Application.consoleLogPath),"Waves.txt"),
+                    WaveReport.Pack(sim.Reports));
         }
         using (var csv = new StreamWriter(Path.Combine(Path.GetDirectoryName(Application.consoleLogPath),"Frames.csv")))
         {

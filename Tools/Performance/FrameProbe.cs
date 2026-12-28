@@ -12,7 +12,7 @@ public sealed partial class GameBootstrap
     static void StartFrameProbe()
     {
         if (Array.IndexOf(Environment.GetCommandLineArgs(), "-gglf-check") < 0) return;
-        var game = FindFirstObjectByType<GameBootstrap>();
+        var game = FindAnyObjectByType<GameBootstrap>();
         Application.runInBackground = true;
         QualitySettings.vSyncCount = 0;
         Application.targetFrameRate = -1;
@@ -22,9 +22,7 @@ public sealed partial class GameBootstrap
     IEnumerator MeasureBattle()
     {
         for (int i=0; i<16; i++) yield return null;
-        enabled = false;
-        screen = UiScreen.Battle;
-        ApplyBattleUiOpacity(1);
+        EnterBenchmarkScene();
         Debug.Log($"PROBE Unity={Application.unityVersion} gpu={SystemInfo.graphicsDeviceName} {Screen.width}x{Screen.height} quality={QualitySettings.GetQualityLevel()}");
         foreach (int size in new[]{7,15})
         {

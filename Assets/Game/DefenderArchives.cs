@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using GeneGearSim;
+using GeneGearSim.Canonical;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -10,7 +11,7 @@ public sealed partial class GameBootstrap
 {
     const string ActiveProfileKey = "gglf3d.defender";
     static readonly string[] Modes = { "plant", "plant-endless", "human", "human-endless",
-        "third", "third-endless", "chaos", "endless" };
+        "third", "third-endless", "chaos", "endless", CampaignSave.LabMode, CampaignSave.FieldMode };
     readonly Dictionary<int,Dictionary<string,CampaignSave>> defenders =
         new Dictionary<int,Dictionary<string,CampaignSave>>();
     int profileId, selectedProfile;
@@ -21,24 +22,32 @@ public sealed partial class GameBootstrap
     readonly Button[] profileRows = new Button[CampaignSave.ProfileCount];
     readonly Label[] modeRows = new Label[Modes.Length];
     readonly Button[] historyButtons = new Button[Modes.Length];
+    readonly Button[] playbackButtons = new Button[Modes.Length];
+
+    string checkDirectory;
 
     void InitArchives()
     {
-        profileId = PlayerPrefs.GetInt(ActiveProfileKey,1);
+        // The launcher smoke test must not load, migrate or advance a real defender's journal.
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "-gglf-check") >= 0)
+            checkDirectory = Path.Combine(Application.temporaryCachePath, "Check-"+Guid.NewGuid().ToString("N"));
+        profileId = checkDirectory != null ? 1 : PlayerPrefs.GetInt(ActiveProfileKey,1);
         if (profileId < 1 || profileId > CampaignSave.ProfileCount) profileId = 1;
     }
 
     Dictionary<string,CampaignSave> Defender(int id)
     {
         if (defenders.TryGetValue(id,out var saves)) return saves;
-        string root = Path.Combine(Application.persistentDataPath,"Campaigns");
+        string root = checkDirectory ?? Path.Combine(Application.persistentDataPath,"Campaigns");
         saves = new Dictionary<string,CampaignSave>();
-        foreach (var mode in Modes) saves.Add(mode,new CampaignSave(root,id,mode));
+        foreach (var mode in Modes)
+            saves.Add(mode,checkDirectory == null ? new CampaignSave(root,id,mode)
+                : new CampaignSave(root,id,mode,"gglf3d.check."+Path.GetFileName(root)+"."));
         defenders.Add(id,saves);
         return saves;
     }
 
-    CampaignSave SaveFor(string faction, bool endless) => Defender(profileId)[CampaignSave.Mode(faction,endless)];
+    CampaignSave SaveFor(string faction, bool endless, bool spatialLab = false) => Defender(profileId)[CampaignSave.Mode(faction,endless,spatialLab)];
     bool NextEndless(string id) => CampaignSave.NextEndless(SaveFor(id,false),SaveFor(id,true));
     static bool Unlocked(Dictionary<string,CampaignSave> modes)
     {
@@ -50,7 +59,7 @@ public sealed partial class GameBootstrap
     {
         var p = RuntimePanelUtils.ScreenToPanel(profileButton.panel,
             new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y));
-        return profileButton.worldBound.Contains(p);
+        return profileButton.worldBound.Contains(p) || labButton.worldBound.Contains(p) || deskEntry.worldBound.Contains(p);
     }
 
     void BuildArchives(VisualElement root)
@@ -71,7 +80,7 @@ public sealed partial class GameBootstrap
         root.Add(archiveLayer);
 
         var panel = new VisualElement();
-        panel.style.width = 792;
+        panel.style.width = 918;
         panel.style.maxWidth = Length.Percent(92);
         panel.style.maxHeight = Length.Percent(94);
         panel.style.backgroundColor = Ink;
@@ -81,7 +90,7 @@ public sealed partial class GameBootstrap
         panel.style.paddingTop = panel.style.paddingBottom = 22;
         archiveLayer.Add(panel);
         TextBlock(panel,"守备者档案",28,Color.white);
-        TextBlock(panel,"每种协议首局六波，后续进入无尽。续局保留当前模式。",16,Muted,6);
+        TextBlock(panel,"每项可回看最近一次结算。无尽回放从最近一次清波后的备战开始。",16,Muted,6);
         var tabs = new VisualElement();
         tabs.style.flexDirection = FlexDirection.Row;
         tabs.style.marginTop = 10;
@@ -120,6 +129,11 @@ public sealed partial class GameBootstrap
             history.style.height = 44;
             history.style.fontSize = 16;
             historyButtons[i] = history;
+            var play=MenuAction(row,"回放",()=>Watch(mode));
+            play.name="Watch-"+mode;
+            play.style.width=92; play.style.marginTop=6;
+            play.style.height=44; play.style.fontSize=16;
+            playbackButtons[i]=play;
         }
         profileNote = TextBlock(scroll,"",15,Muted,12);
         var actions = new VisualElement();
@@ -136,6 +150,7 @@ public sealed partial class GameBootstrap
     {
         if (screen != UiScreen.Select || transitioning) return;
         archiveOpen = true;
+        archiveLayer.BringToFront();
         archiveLayer.style.display = DisplayStyle.Flex;
         PreviewProfile(profileId);
     }
@@ -164,16 +179,20 @@ public sealed partial class GameBootstrap
         long recent = modes.Values.Max(s => s.LastWrite);
         profileTitle.text = recent > 0 ? "最近保存    "+new DateTime(recent,DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd  HH:mm:ss")
             : modes.Values.Any(s => s.Legacy) ? "旧版档案    首次进入对应模式时迁移" : "尚无新版本记录";
-        bool mixed = Unlocked(modes);
+        var record=modes[CampaignSave.FieldMode].ResearchSummary();
+        profileTitle.text=Adjutant.Name(record,id)+"    /    草坪 "+Adjutant.Lawn(id)+"       "+profileTitle.text;
+        bool mixed = Unlocked(modes) || record?.Mixed==true;
         for (int i=0; i<Modes.Length; i++)
         {
             var key = Modes[i];
             var save = modes[key];
             string protocol = CampaignSave.Protocol(key);
             bool endless = CampaignSave.Infinite(key);
-            bool next = CampaignSave.NextEndless(modes[protocol],modes[CampaignSave.Mode(protocol,true)]);
-            string name = GameData.Faction(protocol).Name + (endless ? " · 无尽" : " · 战役");
-            bool locked = protocol == "chaos" && !mixed;
+            bool lab = key == CampaignSave.LabMode;
+            bool field=key==CampaignSave.FieldMode;
+            bool next = !lab && !field && CampaignSave.NextEndless(modes[protocol],modes[CampaignSave.Mode(protocol,true)]);
+            string name = field ? "灰腐探索" : lab ? LabTitle : GameData.Faction(protocol).Name + (endless ? " · 无尽" : " · 战役");
+            bool locked = field ? record?.outside!=true : protocol == "chaos" && !mixed;
             string state = save.Blocked ? "已保护" : locked ? "未解锁" :
                 next != endless ? (endless ? "首局后开放" : "已结束") : save.HasRun ?
                 (save.Wave > 0 ? $"续局 · 第 {save.Wave} 波" : "旧版续局") : "可开新局";
@@ -183,6 +202,9 @@ public sealed partial class GameBootstrap
             history.style.display = id == profileId ? DisplayStyle.Flex : DisplayStyle.None;
             history.text = save.History.Count == 0 ? "暂无战报" : $"战报 · {save.History.Count}";
             history.SetEnabled(!save.Blocked && save.History.Count > 0);
+            var play=playbackButtons[i];
+            play.style.display=id==profileId ? DisplayStyle.Flex : DisplayStyle.None;
+            play.SetEnabled(!save.Blocked && !string.IsNullOrEmpty(save.LastReplay));
         }
         var error = modes.Values.FirstOrDefault(s => s.Blocked);
         profileNote.style.color = error == null ? Muted : Coral;
@@ -199,10 +221,15 @@ public sealed partial class GameBootstrap
         {
             if (!SaveRun()) { ShowArchiveError(CurrentSave.Error); return; }
             battleStarted = false;
+            FlushJournal();
             profileId = selectedProfile;
-            PlayerPrefs.SetInt(ActiveProfileKey,profileId);
-            PlayerPrefs.Save();
-            profileButton.text = $"守备者档案   {profileId:00}";
+            SyncJournal();
+            if (checkDirectory == null)
+            {
+                PlayerPrefs.SetInt(ActiveProfileKey,profileId);
+                PlayerPrefs.Save();
+            }
+            UpdateResearchTitle();
             factionWall.SetMixedUnlocked(IsFactionUnlocked("chaos"));
         }
         CloseArchives();

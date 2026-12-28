@@ -1,17 +1,34 @@
-using System.Collections.Generic;
 using UnityEngine;
 
-// 峡谷湿地场景细节（程序化生成，占位可替换）：
+// 峡谷湿地场景细节由程序生成。
 // 石砖纹理（石面噪点/裂纹/苔藓/潮湿反光）、岩壁、水面、芦苇蕨类、藤蔓、薄雾。
 // 全部装饰无 Collider、不遮挡棋盘格中心、不干扰射线拾取；共享材质/网格控移动端开销。
 namespace GeneGearView
 {
-    public static class SceneDetail3D
+    // Shared native resources last for one play session. Transform references belong to one board.
+#if UNITY_6000_7_OR_NEWER
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
+    public sealed class SceneDetail3D
     {
         private static Texture2D stoneTex, rockTex, grassTex, fernTex, mistTex, rippleTex;
-        private static Material waterMat;
-        private static readonly List<Transform> mists = new List<Transform>();
-        private static readonly System.Random rng = new System.Random(20261224);
+        private static Material waterMat, rock, grass, fern, vineMat, mossMat, mistMat;
+        private static Mesh[] rockMeshes;
+        private static Mesh vineMesh;
+        private readonly Transform[] mists = new Transform[7];
+        private readonly Vector3[] mistOrigins = new Vector3[7];
+        private Renderer river;
+        private MaterialPropertyBlock current;
+        private float lastTime=-1f;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void BeginSession()
+        {
+            waterMat=rock=grass=fern=vineMat=mossMat=mistMat=null;
+            stoneTex=rockTex=grassTex=fernTex=mistTex=rippleTex=null;
+            rockMeshes=null;
+            vineMesh=null;
+        }
 
         // ---------- 程序化纹理 ----------
         private static float Noise(float x, float y, int seed)
@@ -120,6 +137,7 @@ namespace GeneGearView
             var tex = new Texture2D(n, n, TextureFormat.RGBA32, true);
             var px = new Color[n * n];
             for (int i = 0; i < px.Length; i++) px[i] = new Color(0, 0, 0, 0);
+            var rng = new System.Random(fern ? 20261225 : 20261224);
             int blades = fern ? 13 : 42;
             for (int b = 0; b < blades; b++)
             {
@@ -264,13 +282,13 @@ namespace GeneGearView
 
         // ---------- 环境搭建 ----------
         // rows/cols 为棋盘尺寸；平台顶面 y=0（地砖顶），水面低于平台。
-        public static void Build(Transform parent, int rows, int cols)
+        public void Build(Transform parent, int rows, int cols)
         {
-            mists.Clear();
+            var rng = new System.Random(20261224);
             float hw = cols * 0.5f, hd = rows * 0.5f;
-            var rock = StoneMaterial(true);
-            var grass = PlantMaterial(false);
-            var fern = PlantMaterial(true);
+            if (!rock) rock = StoneMaterial(true);
+            if (!grass) grass = PlantMaterial(false);
+            if (!fern) fern = PlantMaterial(true);
 
             // 平台基座（石砖下方的岩台，与水面形成落差）
             Deco(parent, PrimitiveType.Cube, "PlatformBase",
@@ -283,10 +301,12 @@ namespace GeneGearView
             if (!waterMat) waterMat = new Material(Resources.Load<Shader>("CanyonWater"));
             waterMat.mainTexture = Ripples();
             waterMat.SetFloat("_Gain",.70f + DisplayBrightness.Read()*.006f);
-            Deco(parent, PrimitiveType.Plane, "Water",
-                 new Vector3(0f, -0.58f, 0f), new Vector3(5.5f, 1f, 5.5f), waterMat); // 水位贴近平台基座，可见深绿反光带
+            river = Deco(parent, PrimitiveType.Plane, "Water",
+                 new Vector3(0f, -0.58f, 0f), new Vector3(5.5f, 1f, 5.5f), waterMat).GetComponent<Renderer>();
+            current = new MaterialPropertyBlock();
+            lastTime=-1f;
 
-            var rockMeshes = new[] { RockMesh(3, 0.34f), RockMesh(17, 0.42f), RockMesh(29, 0.3f), RockMesh(43, 0.48f) };
+            if (rockMeshes==null || !rockMeshes[0]) rockMeshes = new[] { RockMesh(3, 0.34f), RockMesh(17, 0.42f), RockMesh(29, 0.3f), RockMesh(43, 0.48f) };
             // 峡谷岩壁：左右+后方噪声位移岩体（非方块堆叠），前方低矮不遮挡
             for (int side = -1; side <= 1; side += 2)
                 for (int i = 0; i < 26; i++)
@@ -344,17 +364,19 @@ namespace GeneGearView
             }
 
             // 藤蔓：后壁/侧壁垂落 + 平台边缘爬藤
-            var vineMat = new Material(Shader.Find("Standard"));
-            vineMat.color = new Color(0.07f, 0.18f, 0.06f);
-            vineMat.SetFloat("_Glossiness", 0.2f);
-            var vineMeshes = new Mesh[3];
-            for (int v = 0; v < 3; v++)
+            if (!vineMat)
+            {
+                vineMat = new Material(Shader.Find("Standard"));
+                vineMat.color = new Color(0.07f, 0.18f, 0.06f);
+                vineMat.SetFloat("_Glossiness", 0.2f);
+            }
+            if (!vineMesh)
             {
                 var vb = new MeshBuilder();
                 vb.Tube(new[] { Vector3.zero, new Vector3(0.14f, -0.4f, 0.05f),
                                 new Vector3(-0.1f, -0.75f, -0.04f), new Vector3(0.06f, -1f, 0f) },
                         0.035f, 0.012f, 0, Matrix4x4.identity, 7);
-                vineMeshes[v] = vb.Build("vine" + v);
+                vineMesh = vb.Build("vine");
             }
             for (int i = 0; i < 56; i++)
             {
@@ -366,7 +388,7 @@ namespace GeneGearView
                     : new Vector3((rng.NextDouble() < 0.5 ? -1 : 1) * (hw + 1.25f),
                                   2.2f - len * 0.5f,
                                   (float)(rng.NextDouble() * 2 - 1) * hd);
-                var vine = DecoMesh(parent, vineMeshes[i % 3], "Vine",
+                var vine = DecoMesh(parent, vineMesh, "Vine",
                      pos + Vector3.up * len * 0.5f, vineMat,
                      Quaternion.Euler(0f, (float)rng.NextDouble() * 180f, 0f));
                 vine.transform.localScale = new Vector3(1f, len, 1f);
@@ -377,9 +399,12 @@ namespace GeneGearView
                      Quaternion.Euler(0f, (float)rng.NextDouble() * 180f, 0f));
             }
             // 平台边缘苔藓斑（扁球，贴边不进格中心）
-            var mossMat = StoneMaterial(true);
-            mossMat.color = new Color(.48f,.76f,.34f);
-            mossMat.SetFloat("_Glossiness", 0.3f);
+            if (!mossMat)
+            {
+                mossMat = StoneMaterial(true);
+                mossMat.color = new Color(.48f,.76f,.34f);
+                mossMat.SetFloat("_Glossiness", 0.3f);
+            }
             for (int i = 0; i < 46; i++)
             {
                 float ang = (float)rng.NextDouble() * Mathf.PI * 2f;
@@ -393,10 +418,13 @@ namespace GeneGearView
             }
 
             // 薄雾：后方水面与峡谷深处水平雾片，缓慢漂移
-            var mistMat = new Material(Shader.Find("Unlit/Transparent"));
-            mistMat.mainTexture = MistTexture();
-            mistMat.renderQueue = 3100;
-            for (int i = 0; i < 7; i++)
+            if (!mistMat)
+            {
+                mistMat = new Material(Shader.Find("Unlit/Transparent"));
+                mistMat.mainTexture = MistTexture();
+                mistMat.renderQueue = 3100;
+            }
+            for (int i = 0; i < mists.Length; i++)
             {
                 var pos = new Vector3((float)(rng.NextDouble() * 2 - 1) * (hw + 1f),
                                       0.25f + (float)rng.NextDouble() * 0.9f,
@@ -405,21 +433,26 @@ namespace GeneGearView
                              new Vector3(4.5f, 1.4f, 1f), mistMat,
                              Quaternion.Euler(-72f, 0f, 0f));
                 q.GetComponent<Renderer>().receiveShadows = false;
-                mists.Add(q.transform);
+                mists[i]=q.transform;
+                mistOrigins[i]=pos;
             }
         }
 
         // 水面涟漪滚动 + 薄雾漂移（Refresh 每帧调用）
-        public static void Animate(float time)
+        public static void IlluminateWater(float gain) { if (waterMat) waterMat.SetFloat("_Gain",gain); }
+
+        public void Animate(float time)
         {
-            if (waterMat != null)
-                waterMat.SetFloat("_Flow",time);
-            for (int i = 0; i < mists.Count; i++)
+            if (lastTime==time) return;
+            lastTime=time;
+            current.SetFloat("_Flow",time);
+            river.SetPropertyBlock(current);
+            for (int i = 0; i < mists.Length; i++)
             {
                 var t = mists[i];
                 if (t == null) continue;
-                var p = t.localPosition;
-                p.x += Mathf.Sin(time * 0.11f + i * 1.7f) * 0.0016f;
+                var p = mistOrigins[i];
+                p.x += .38f*(Mathf.Sin(time * .22f + i*1.7f) - Mathf.Sin(i*1.7f));
                 t.localPosition = p;
             }
         }

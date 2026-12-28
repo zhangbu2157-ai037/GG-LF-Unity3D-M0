@@ -22,13 +22,25 @@ namespace GeneGearView
         private bool initialized;
         private bool eating;
         private CombatSignals previousSignals;
-        public int HeadCount;
+        public int HeadCount, Visited;
+        public int Hand, Antibody, Mass;
+        public bool ShowHand, DualLock;
+        public float Exposure;
+        public Strain Variant;
         public float HpFrac = 1f;
         public float ShieldFrac;
         public double Hp, MaxHp, Shield, Stability = 100, Cooldown;
         public string DisplayName = "";
         public bool Slowed, Stunned, Marked;
         internal bool ShowingLabel;
+        internal bool Transited;
+        internal double LastTransit;
+        internal void Arrive(int turns)
+        {
+            SmoothPos=TargetPos;
+            FacingYaw=(IsEnemy ? -90f : 90f)+90f*turns;
+            Animation.Walking=0;
+        }
         // Only hovered models need a label. Keep combat state numeric for all others.
         public string StatusText
         {
@@ -44,10 +56,11 @@ namespace GeneGearView
         public bool Seen;
 
         internal void Animate(float dt, double hp, double shield, double cooldown, CombatSignals signals,
-                              bool stunned, bool moving, float hpFrac, bool eatingNow = false)
+                              bool stunned, bool moving, float hpFrac, bool eatingNow = false, bool construct = false,
+                              int exitTurns=0)
         {
             var p = Animation;
-            float idleYaw = IsEnemy ? -90f : 90f;
+            float idleYaw = (IsEnemy ? -90f : 90f)+90f*exitTurns;
             if (!initialized)
             {
                 initialized = true;
@@ -55,6 +68,7 @@ namespace GeneGearView
                 FacingYaw = idleYaw;
                 p = RigPose.Rest((Id * .618034f % 1f) * 5f);
                 p.Spawn = 0f;
+                if (construct) p.Assembly = 0f;
             }
             else
             {
@@ -75,6 +89,7 @@ namespace GeneGearView
             p.Injury = Mathf.MoveTowards(p.Injury, Mathf.Clamp01(1f - hpFrac * 2f), dt * 4f);
             p.Time += dt * (1f - p.Stun);
             p.Spawn = Mathf.Min(1f, p.Spawn + dt / .26f);
+            p.Assembly = Mathf.Min(1f, p.Assembly + dt / .74f);
             Vector3 prev = SmoothPos;
             SmoothPos = Vector3.Lerp(prev, TargetPos, 1f - Mathf.Exp(-13f * dt));
             Vector3 delta = SmoothPos - prev;
@@ -98,11 +113,22 @@ namespace GeneGearView
         public readonly Dictionary<int, EntityViewState> Enemies = new Dictionary<int, EntityViewState>();
 
         private readonly List<int> removed = new List<int>();
+        bool populated;
 
         // 格子坐标 -> 世界坐标：col 沿 +X（敌人从右向左推进），row 沿 -Z
         public static Vector3 CellToWorld(double row, double col, int rows, int cols)
         {
             return new Vector3((float)col - (cols - 1) * 0.5f, 0f, (rows - 1) * 0.5f - (float)row);
+        }
+
+        // Apply the same reflection to the interpolated root and forward vector.
+        public static Vector3 MirrorPose(MirrorSegment face,Vector3 position,float yaw,int rows,int cols,out float heading)
+        {
+            var origin=CellToWorld(face.R0,face.C0,rows,cols);
+            var normal=new Vector3((float)(face.R1-face.R0),0,(float)(face.C1-face.C0)).normalized;
+            if (normal.sqrMagnitude<.5f) { heading=yaw; return position; }
+            heading=2*Mathf.Atan2(normal.z,-normal.x)*Mathf.Rad2Deg-yaw;
+            return origin+Vector3.Reflect(position-origin,normal);
         }
 
         public void Sync(CanonicalSimulation sim, float dt)
@@ -126,9 +152,21 @@ namespace GeneGearView
                 s.ShieldFrac = u.ShieldHp <= 0 ? 0 : u.ShieldMax > 0
                     ? Mathf.Clamp01((float)(u.ShieldHp/u.ShieldMax)) : 1f;
                 s.Stability = u.Stability;
+                s.Hand=u.Hand;
+                s.ShowHand=sim.Modern && (u.Parts.Count>0 || u.Fused);
+                s.Antibody=!s.ShowHand || u.Hand==0 ? 0 : u.Fused ? u.Lock : sim.Plan.Immunity(u.CardId,u.Hand);
+                s.Exposure=(float)u.Exposure*.01f;
                 s.HeadCount = u.HeadCount;
+                s.DualLock = u.Fused && u.Lock==2;
+                int exitTurns=u.NextTransit>sim.Time+1.78 ? u.ExitTurns : 0;
+                if (s.LastTransit!=u.NextTransit)
+                {
+                    s.LastTransit=u.NextTransit;
+                    s.Arrive(exitTurns);
+                }
                 s.Animate(dt, u.Hp, u.ShieldHp, u.Cooldown, u.Signals,
-                          false, moving, u.MaxHp > 0 ? Mathf.Clamp01((float)(u.Hp / u.MaxHp)) : 1f);
+                          false, moving, u.MaxHp > 0 ? Mathf.Clamp01((float)(u.Hp / u.MaxHp)) : 1f,
+                          construct:populated && u.Def?.Category=="build",exitTurns:exitTurns);
                 s.DisplayName = u.Def != null ? u.Def.Name : "";
 
                 s.Seen = true;
@@ -141,16 +179,30 @@ namespace GeneGearView
                 s.DefId = e.Def != null ? e.Def.Id : "";
                 double row = e.PosRow > 0 ? e.PosRow : e.Row;
                 s.TargetPos = CellToWorld(row, e.ColF, sim.Rows, sim.Cols);
+                // A portal disconnects two cells. Do not interpolate a walk through the intervening rows.
+                s.Variant=e.Variant; s.HeadCount=e.Origin=="multi_shooter" ? Mathf.Max(2,e.GrayCount) : 0;
+                int exitTurns=e.TransitUntil>sim.Time ? e.ExitTurns : 0;
+                if (e.Transited != s.Transited || e.Visited!=s.Visited)
+                {
+                    s.Transited = e.Transited; s.Visited=e.Visited;
+                    s.Arrive(exitTurns);
+                }
                 s.MaxHp = e.MaxHp;
                 s.Animate(dt, e.Hp, 0, e.AttackCooldown, e.Signals, e.StunTimer > 0, true,
-                          e.MaxHp > 0 ? Mathf.Clamp01((float)(e.Hp / e.MaxHp)) : 1f, e.EatLeft >= 0);
-                s.DisplayName = e.Def != null ? e.Def.Name : "";
+                          e.MaxHp > 0 ? Mathf.Clamp01((float)(e.Hp / e.MaxHp)) : 1f, e.EatLeft >= 0,exitTurns:exitTurns);
+                s.DisplayName = e.Def != null ? sim.Modern ? e.DisplayName : e.Def.Name : "";
+                s.Stability=e.Stability;
+                s.Hand=e.Hand;
+                s.ShowHand=sim.Modern && (e.Hand!=0 || e.MarkTimer>0);
+                s.Mass=sim.Modern ? e.Mass : 0;
                 s.Slowed = e.SlowTimer > 0;
                 s.Stunned = e.StunTimer > 0;
                 s.Marked = e.MarkTimer > 0;
+                s.Exposure = s.Marked && e.Gray ? 1f : 0f;
                 s.Seen = true;
             }
             Prune(Units); Prune(Enemies);
+            populated=true;
         }
 
         private static EntityViewState Get(Dictionary<int, EntityViewState> map, int id, bool enemy)

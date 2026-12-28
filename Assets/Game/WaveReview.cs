@@ -83,7 +83,7 @@ public sealed partial class GameBootstrap
     void OpenReview()
     {
         if ((!paused && run.Active) || sim.Reports.Count == 0) return;
-        reviewHeader.text = "副官复盘    /    已结束波次";
+        reviewHeader.text = ResearchLedger.Assistant+"    /    已结束波次";
         olderMatch.style.display = newerMatch.style.display = DisplayStyle.None;
         reviewWaves = sim.Reports;
         reviewLayer.style.display = DisplayStyle.Flex;
@@ -95,7 +95,8 @@ public sealed partial class GameBootstrap
         if (!archiveOpen || selectedProfile != profileId) return;
         var save = Defender(profileId)[mode];
         if (save.Blocked || save.History.Count == 0) return;
-        historyMode = GameData.Faction(CampaignSave.Protocol(mode)).Name + (CampaignSave.Infinite(mode) ? " · 无尽" : " · 战役");
+        historyMode = mode == CampaignSave.FieldMode ? "灰腐探索" : mode == CampaignSave.LabMode ? LabTitle :
+            GameData.Faction(CampaignSave.Protocol(mode)).Name + (CampaignSave.Infinite(mode) ? " · 无尽" : " · 战役");
         historySave = save;
         matches = save.History.Select(m => WaveReport.Unpack(m.waves)).ToArray();
         reviewLayer.BringToFront();
@@ -110,7 +111,7 @@ public sealed partial class GameBootstrap
         var match = historySave.History[index];
         var time = new DateTime(match.utc,DateTimeKind.Utc).ToLocalTime();
         reviewHeader.text = $"{historyMode}    {matches.Length-index}/{matches.Length}    {time:yyyy-MM-dd HH:mm}" +
-            $"    {(match.won ? "通关" : "失守")}    种子 {match.seed}";
+            $"    {(match.retreat ? "撤离" : match.won ? "通关" : "失守")}    种子 {match.seed}";
         olderMatch.SetEnabled(index+1 < matches.Length);
         newerMatch.SetEnabled(index > 0);
         int wave = reviewWaves == null ? -1 : reviewWaves[reviewIndex].Wave;
@@ -133,7 +134,8 @@ public sealed partial class GameBootstrap
     }
 
     static string SourceName(string id, bool enemy) =>
-        (enemy ? GameData.Enemy(id)?.Name : GameData.Card(id)?.Name) ?? id;
+        (enemy ? Threat.Find(id)?.Name ?? GameData.Enemy(id)?.Name ??
+            (Workshop.Card(id) is CardDef card ? "灰腐 · "+card.Name : null) : Workshop.Card(id)?.Name) ?? id;
 
     static string Roster(Dictionary<string,int> units, bool enemy)
     {
@@ -163,8 +165,22 @@ public sealed partial class GameBootstrap
         var lane = w.Breaches.GroupBy(b => b.Lane).OrderByDescending(g => g.Sum(b => b.CoreLoss)).FirstOrDefault();
         reviewAdvice.style.color = lane == null ? Mint : Coral;
         reviewAdvice.text = lane == null ? "本波没有敌人突破防线。" :
-            $"优先检查第 {lane.Key} 行，共有 {lane.Count()} 次突破，核心损失 {lane.Sum(b => b.CoreLoss):0.#} 点。";
+            $"第 {lane.Key} 行的核心损失最多。共 {lane.Count()} 次突破，损失 {lane.Sum(b => b.CoreLoss):0.#} 点。";
         reviewBody.Clear();
+        if (w.Field!=null)
+        {
+            var f=w.Field;
+            TextBlock(reviewBody,$"过载扣除 {f.Burn:0.#} 生命",15,f.Burn>0 ? Coral : Muted,4);
+            TextBlock(reviewBody,(f.Site<0 ? "模拟战场" : Site.All[f.Site].Name)+"    /    含本波战前准备",16,Mint);
+            TextBlock(reviewBody,$"装配 {f.Installed}    制备 {f.Fabricated}    过载 {f.Overloads}    继承 {f.Inherited}    入库 {f.Recovered}    净化 {f.Cleansed}",16,Muted,4);
+            TextBlock(reviewBody,$"变体 {f.Variants}    失稳 {f.Stunned}    转化 {f.Conversions}    叛变 {f.Betrayals}    手性翻转 {f.Flips}",16,Muted,4);
+            if (f.PeakLoad>0 || f.Crossings+f.Copies+f.Linked+f.Lost>0)
+            {
+                TextBlock(reviewBody,$"穿门 {f.Crossings}    复制体 {f.Copies}    联动击杀 {f.Linked}    投影损失 {f.Lost}",16,PortalInk,4);
+                TextBlock(reviewBody,$"交战期间    门与镜面峰值 {f.PeakLoad:0.#} / 秒    总负载 {f.Consumption:0.#}",16,Muted,4);
+            }
+        }
+        if (w.Spatial != null) ShowLabReport(w);
         if (matches != null) CompareLanes(w.Wave);
         DamageRow("我方造成的生命伤害",w.Dealt,false);
         DamageRow("敌方造成的生命伤害",w.Taken,true);
@@ -178,7 +194,7 @@ public sealed partial class GameBootstrap
             TextBlock(reviewBody,"漏防明细    /    开波后时间与经过的行",16,Coral,16);
             foreach (var b in w.Breaches)
                 TextBlock(reviewBody,$"{b.Seconds:0.00} 秒    {SourceName(b.Enemy,true)}    第 {b.Route.Replace(">", " → ")} 行" +
-                    $"    剩余生命 {b.Hp:0.#}    核心 −{b.CoreLoss:0.#}",16,Color.white,6);
+                    $"    剩余生命 {BattleManual.HealthText(b.Hp)}    核心 −{b.CoreLoss:0.#}",16,Color.white,6);
         }
         TextBlock(reviewBody,"伤害只计实际扣除的生命，含吞食，不计护盾和溢出伤害。",14,Muted,14);
         reviewBody.scrollOffset = Vector2.zero;

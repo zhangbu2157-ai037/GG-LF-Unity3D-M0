@@ -9,6 +9,9 @@ namespace GeneGearView
 {
     public sealed class MeshBuilder
     {
+        // Reduce only radial tessellation. Bone locations, silhouette profiles and
+        // the articulated segments on a weapon, jaw or leg remain unchanged.
+        internal bool Reduced;
         private readonly List<Vector3> verts = new List<Vector3>();
         private readonly List<Vector2> uvs = new List<Vector2>();
         private readonly List<int>[] tris = { new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>() };
@@ -56,6 +59,7 @@ namespace GeneGearView
         // 车削：profile 为 (半径, 高度) 折线，绕 Y 轴旋转；seg 径向分段
         public void Lathe(Vector2[] profile, int mat, Matrix4x4 m, int seg = 18, float arc = 360f, float arcStart = 0f)
         {
+            if (Reduced && seg>7) seg=Mathf.Max(6,(seg+1)/2);
             int rings = profile.Length;
             var idx = new int[rings, seg + 1];
             for (int i = 0; i < rings; i++)
@@ -94,6 +98,7 @@ namespace GeneGearView
         // 管线：沿折线/曲线扫掠圆截面，半径首尾插值（根须/触手/炮管/藤蔓）
         public void Tube(Vector3[] pts, float r0, float r1, int mat, Matrix4x4 m, int seg = 8)
         {
+            if (Reduced && seg>4) seg=Mathf.Max(4,(seg+1)/2);
             var idx = new int[pts.Length, seg + 1];
             for (int i = 0; i < pts.Length; i++)
             {
@@ -120,6 +125,7 @@ namespace GeneGearView
         // 噪声位移团：经纬球 + fbm 位移（有机体/岩石/孢囊），seed 决定形态
         public void Blob(float radius, float noiseAmp, int seed, int mat, Matrix4x4 m, int lat = 12, int lon = 16)
         {
+            if (Reduced) { lat=Mathf.Max(4,lat/2); lon=Mathf.Max(6,lon/2); }
             var idx = new int[lat + 1, lon + 1];
             for (int i = 0; i <= lat; i++)
             {
@@ -141,6 +147,7 @@ namespace GeneGearView
         // 环（torus）：观测环/引力环
         public void Ring(float radius, float tube, int mat, Matrix4x4 m, int seg = 28, int tubeSeg = 8)
         {
+            if (Reduced) { seg=Mathf.Max(8,seg/2); tubeSeg=Mathf.Max(4,tubeSeg/2); }
             var idx = new int[seg + 1, tubeSeg + 1];
             for (int i = 0; i <= seg; i++)
             {
