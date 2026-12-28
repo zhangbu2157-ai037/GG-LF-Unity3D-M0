@@ -272,7 +272,8 @@ public sealed partial class GameBootstrap
         board.SetSpellPreview(cells);
         int edge=board.MirrorPreview(anchor || def.Id==Workshop.Mirror ? row : -1,col,!anchor);
         var av = sim.GetCardAvailability(def.Id);
-        string caption = anchor || def.Id==Workshop.Mirror ? def.Name+"   "+EdgeNames[Mathf.Max(0,edge)]+"   ·   装配 / 空间调度旋转" : $"{def.Name}  ·  {cells.Count} 格";
+        string caption = anchor || def.Id==Workshop.Mirror ? def.Name+"   "+EdgeNames[Mathf.Max(0,edge)]+
+            (anchor ? "   ·   选中后可在右栏调向" : "   ·   装配 / 空间调度旋转") : $"{def.Name}  ·  {cells.Count} 格";
         if (def.Ability == "ark_barrage" || def.Ability == "obs_emp" || def.Ability == "sym_strike")
         {
             int hits=0, gray=0;
@@ -317,6 +318,16 @@ public sealed partial class GameBootstrap
     void UpdateBattlePointer()
     {
         board.HoverRow = board.HoverCol = -1;
+        // UI Toolkit owns the gesture through release, even outside the inspector
+        // or if the amplifier dies while the pointer is still down.
+        if (curveGesture)
+        {
+            curveGesture = Input.touchCount > 0 || Input.GetMouseButton(0);
+            mouseFrame = -2;
+            CancelTouch();
+            CancelDrag();
+            return;
+        }
         if (NavigateBoard()) return;
         if (Input.touchCount > 0)
         {
@@ -439,13 +450,13 @@ public sealed partial class GameBootstrap
             if (u.Ability == "obs_curvature" && movingId == u.Id)
             {
                 int next = (int)u.CurveDrain + 1;
-                if (next > (u.Def.MaxDrain > 0 ? u.Def.MaxDrain : 16)) next = 0;
-                dirty |= run.Issue(Order.Curvature,col:next,id:u.Id);
+                if (next > CurveLimit(u.Def)) next = 0;
+                if (SetCurve(u,next) && SelectedAmplifier) RefreshCurvature();
             }
             movingId = u.Id;
             status.text = u.Def.Name+"    耐久 "+BattleManual.HealthText(u.Hp)+"/"+BattleManual.HealthText(u.MaxHp)+
                 "    稳定性 "+u.Stability+"    "+BattleManual.Activity(sim,u)+
-                (u.Ability == "obs_curvature" ? "    曲率消耗 "+u.CurveDrain+"/秒 · 再点 +1，满后归零" : "");
+                (u.Ability == "obs_curvature" ? "    拖动右侧滑杆调节 · 再点 +1，满后归零" : "");
             return;
         }
         if (run.Issue(tool,row,col,tool == Order.Move ? movingId : benchId,tool == Order.Equip ? part : selectedCard))

@@ -4,7 +4,6 @@ using GeneGearSim.Canonical;
 using GeneGearView;
 using UnityEngine;
 using UnityEngine.UIElements;
-using Order = GeneGearSim.Canonical.CampaignRun.Action;
 
 public sealed partial class GameBootstrap
 {
@@ -166,9 +165,8 @@ public sealed partial class GameBootstrap
             if (!u.Alive || u.Ability!="obs_curvature") continue;
             adjustable=true;
             var row=DeskInfo(deskBody,"曲率增幅器    "+(u.Row+1)+" 行 "+(u.Col+1)+" 列","向右增加冷却缩减，向左留出门网容量。",PortalInk);
-            Adjust(row,0,(int)(u.Def.MaxDrain>0 ? u.Def.MaxDrain : 16),(int)u.CurveDrain,v=>{
-                if (!run.Issue(Order.Curvature,col:v,id:u.Id)) return;
-                dirty=true;
+            Adjust(row,0,CurveLimit(u.Def),(int)u.CurveDrain,v=>{
+                if (!SetCurve(u,v)) return;
                 deskNote.text="曲率消耗 "+u.CurveDrain+" 能量 / 秒";
                 RefreshRoutes();
             }).name="Curvature"+u.Id;

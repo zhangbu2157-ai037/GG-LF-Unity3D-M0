@@ -674,6 +674,7 @@ public sealed partial class GameBootstrap
         yield return CheckEquipmentReadout();
         yield return CheckCurvaturePanel();
         yield return CheckSideGates();
+        yield return CheckInspectorFacing();
         yield return CheckSolarPreview();
         yield return CheckContaminatedParts();
         yield return CheckArchiveSeal();
@@ -766,6 +767,7 @@ public sealed partial class GameBootstrap
     IEnumerator CheckCurvaturePanel()
     {
         var previous=run;
+        bool wasDirty=dirty;
         var end=new WaitForEndOfFrame();
         run=CampaignRun.Start("chaos",false,42,new Deployment {site=0,serial=1});
         sim=run.Sim;
@@ -831,8 +833,120 @@ public sealed partial class GameBootstrap
         }
         selectedCard=null;
         UpdateSpellPreview();
-        run=previous; sim=run.Sim;
+        // Finish the frozen assembly and preview checks before letting the live HUD advance.
+        sim.Energy=energy;
+        hudTimer=1;
+        Require(run.Issue(CampaignRun.Action.EarlyStart) && sim.Phase==SimPhase.Wave,"start live curvature wave");
+        yield return CheckInspectorCurvature(amp);
+
+        // Buildings have no projection. A real observer image must not inherit the last control.
+        var eye=Put("observer",1,3);
+        sim.Cells[1,3].Shard=1+(int)CellEdge.South;
+        run.Step(); board.Refresh(.35f);
+        Require(PinAt(FrontierPoint(2,3,.4f)) && selectedUnit==eye && inspectedImage,"select projected observer");
+        yield return null; yield return end;
+        Require(!CurveControlVisible(),"no curvature control on projection");
+        run=previous; sim=run.Sim; dirty=wasDirty;
         ResetBoard(true);
+    }
+
+    bool CurveControlVisible()
+    {
+        var slider=inspector.Q<SliderInt>("InspectorCurvature");
+        if (slider==null || slider.panel==null) return false;
+        for (VisualElement el=slider;el!=null;el=el.parent)
+            if (el.resolvedStyle.display==DisplayStyle.None || !el.visible) return false;
+        return true;
+    }
+
+    IEnumerator CheckInspectorCurvature(CanonicalUnit amp)
+    {
+        var end=new WaitForEndOfFrame();
+        var point=FrontierPoint(amp.Row,amp.Col,.4f);
+        int count=run.commands.Count, tick=run.ticks;
+        yield return null;
+        ClearSelection();
+        Require(CanInteract && InspectAt(point) && selectedUnit==amp && !pinned,"hover curvature amplifier");
+        yield return end;
+        Require(!CurveControlVisible(),"hover must not expose curvature control");
+        BoardClick(point);
+        yield return null; yield return end;
+        var slider=inspector.Q<SliderInt>("InspectorCurvature");
+        Require(CurveControlVisible() && slider.enabledInHierarchy && slider.lowValue==0 && slider.highValue==16,
+            "missing live curvature slider");
+        if (slider==null) yield break;
+        void CheckValue(int v)
+        {
+            int cap=2+(16-v)/4, open=Mathf.Min(4,cap);
+            Require(CanInteract && pinned && selectedUnit==amp && !inspectedImage && !deskOpen && !paused &&
+                inspector.Q<SliderInt>("InspectorCurvature")==slider && slider.value==v && amp.CurveDrain==v,
+                $"adjust pinned body without leaving battle {v}, slider={slider.value}, setting={amp.CurveDrain}");
+            Require(sim.GateCapacity==cap && sim.OpenGates==open && sim.FieldLoad==open*2 &&
+                inspector.Q<Label>("InspectorCurveEnergy")?.text.Contains(v+" / 秒")==true &&
+                inspector.Q<Label>("InspectorCurveReduction")?.text.Contains((5*v)+"%")==true &&
+                inspector.Q<Label>("InspectorCurveCapacity")?.text.Contains((cap-open)+" / "+cap)==true,
+                "live energy, cooldown and spare gate capacity "+v);
+        }
+        CheckValue(8);
+        Require(run.commands.Count==count,"selecting the amplifier must not change its setting");
+        // Dispatch a continuous drag to the element actually hit at the thumb, including the return to centre.
+        var thumb=slider.Q(className:BaseSlider<int>.draggerUssClassName);
+        var start=thumb?.worldBound.center ?? slider.worldBound.center;
+        var target=slider.panel.Pick(start);
+        bool reachable=thumb!=null && target!=null && (target==slider || slider.Contains(target));
+        Require(reachable,"curvature thumb obscured or clipped "+slider.worldBound);
+        if (!reachable) yield break;
+        float speed=Time.timeScale;
+        Time.timeScale=1;
+        // Use a dedicated touch pointer across frames. A synthetic mouse shares the desktop
+        // cursor's pointer ID and can receive unrelated OS motion while the slider has capture.
+        var touch=new Touch { fingerId=0, phase=TouchPhase.Began, tapCount=1, position=start };
+        using (var down=PointerDownEvent.GetPooled(touch,EventModifiers.None)) { down.target=target; target.SendEvent(down); }
+        foreach(int v in new[]{0,16,8})
+        {
+            int before=run.ticks;
+            var to=new Vector2(v==0 ? slider.worldBound.xMin-80 : v==16 ? slider.worldBound.xMax : start.x,start.y);
+            touch.phase=TouchPhase.Moved;
+            touch.deltaPosition=to-touch.position;
+            touch.position=to;
+            using (var move=PointerMoveEvent.GetPooled(touch,EventModifiers.None)) { move.target=target; target.SendEvent(move); }
+            var cmd=run.commands[run.commands.Count-1];
+            count++;
+            Require(run.commands.Count==count && cmd.action==CampaignRun.Action.Curvature &&
+                cmd.id==amp.Id && cmd.col==v && cmd.tick==before,"single recorded curvature order "+v);
+            CheckValue(v);
+            for(int i=0;i<90 && run.ticks==before;i++) yield return null;
+            Require(run.ticks>before && sim.Phase==SimPhase.Wave,"battle advances during drag "+v);
+            CheckValue(v);
+        }
+        touch.phase=TouchPhase.Ended; touch.deltaPosition=Vector2.zero;
+        using (var up=PointerUpEvent.GetPooled(touch,EventModifiers.None)) { up.target=target; target.SendEvent(up); }
+        // Also exercise the mouse as a single event batch with no intervening hardware input.
+        var mouse=new Event { type=EventType.MouseDown,button=0,clickCount=1,mousePosition=start };
+        using (var down=PointerDownEvent.GetPooled(mouse)) { down.target=target; target.SendEvent(down); }
+        foreach(int v in new[]{16,8})
+        {
+            var to=new Vector2(v==16 ? slider.worldBound.xMax : start.x,start.y);
+            mouse.type=EventType.MouseDrag;
+            mouse.delta=to-mouse.mousePosition;
+            mouse.mousePosition=to;
+            using (var move=PointerMoveEvent.GetPooled(mouse)) { move.target=target; target.SendEvent(move); }
+            count++;
+            CheckValue(v);
+        }
+        mouse.type=EventType.MouseUp; mouse.delta=Vector2.zero;
+        using (var up=PointerUpEvent.GetPooled(mouse)) { up.target=target; target.SendEvent(up); }
+        Time.timeScale=speed;
+        yield return end;
+        CheckValue(8);
+        Require(run.ticks>tick && run.commands.Count==count && CurveControlVisible() && Reachable(unitDesk) &&
+            !dragging && squad.Count==0,
+            "live slider leaves the battle clock and selection active");
+        Debug.Log("FRONTIER inspector curve 8 -> 0 -> 16 -> 8, ticks "+tick+" -> "+run.ticks);
+        Capture("CurveInspector");
+        Require(PinAt(FrontierPoint(2,0,.4f)) && selectedUnit==sim.UnitAtCell(2,0),"switch to gravity controller");
+        yield return null; yield return end;
+        Require(!CurveControlVisible(),"no curvature control on another building");
     }
 
     IEnumerator CheckSideGates()
@@ -925,6 +1039,98 @@ public sealed partial class GameBootstrap
         Debug.Log($"FRONTIER side gates ports={sim.Ports.Count} active=6 silent={sim.OpenGates} arrival={gun.Row},{gun.Col}");
         ClearSelection();
         run=previous; sim=run.Sim;
+        ResetBoard(true);
+    }
+
+    IEnumerator CheckInspectorFacing()
+    {
+        var previous=run;
+        bool wasDirty=dirty;
+        var end=new WaitForEndOfFrame();
+        run=CampaignRun.Start("chaos",false,42,new Deployment {site=0,serial=1});
+        sim=run.Sim; sim.Energy=5000;
+        CanonicalUnit Put(string card,int r,int c)
+        {
+            sim.Slot(card).Cooldown=0;
+            Require(run.Issue(CampaignRun.Action.Deploy,r,c,card:card),card+" "+sim.LastError);
+            return sim.UnitAtCell(r,c);
+        }
+        Put("space_accumulator",0,0);
+        var a=Put("protocol_tower",2,2);
+        var b=Put("protocol_tower",2,5);
+        var gravity=Put("gravity_controller",2,3);
+        Put("curvature_amp",0,1);
+        var anchor=Put("phase_anchor",0,4);
+        var observer=Put("observer",1,5);
+        run.Step();
+        Require(a.ObsSpace && b.ObsSpace && run.Issue(CampaignRun.Action.GateEntrance,1,0,a.Id) &&
+            run.Issue(CampaignRun.Action.GateExit,1,0,b.Id) && run.Issue(CampaignRun.Action.SidePair,2,1,a.Id) &&
+            run.Issue(CampaignRun.Action.SidePair,2,1,b.Id),"directional main gates with independent south pair");
+        for(int i=0;i<40;i++) run.Step();
+        Require(run.Issue(CampaignRun.Action.EarlyStart),"start live facing wave");
+        ResetBoard(true);
+        tool=CampaignRun.Action.Deploy; selectedCard=null;
+        for(int i=0;i<18;i++) board.Refresh(.05f);
+        var panel=inspector.Q("InspectorFacing");
+        Button Edge(int i) => panel.Q<Button>("InspectorEdge"+i);
+        Button Flow(int i) => panel.Q<Button>("InspectorFlow"+i);
+        var point=FrontierPoint(a.Row,a.Col,.36f);
+        yield return null;
+        ClearSelection();
+        Require(InspectAt(point) && selectedUnit==a && !pinned,"hover main gate");
+        yield return end;
+        Require(panel.resolvedStyle.display==DisplayStyle.None,"hover cannot turn gates");
+        BoardClick(point);
+        yield return null; yield return end;
+        Require(pinned && selectedUnit==a && CanInteract && Edge(0).ClassListContains("current") &&
+            !Edge(0).enabledInHierarchy && !Edge(1).enabledInHierarchy && !Flow(0).enabledInHierarchy &&
+            !Flow(2).enabledInHierarchy && Reachable(unitDesk),"current edge, south pair and flow conflicts");
+        Capture("GateInspector");
+        var side=a.SideGate(1);
+        double retune=side.RetuneAt;
+        int n=run.commands.Count,tick=run.ticks;
+        Press(Edge(2));
+        var cmd=run.commands[run.commands.Count-1];
+        Require(run.commands.Count==n+1 && cmd.action==CampaignRun.Action.GateEntrance && cmd.id==a.Id &&
+            cmd.row==1 && cmd.col==2 && a.Facing==2 && a.Channel==1 && a.Flow==GateFlow.Entrance &&
+            sim.Other(sim.Ports.Find(p=>p.Node==a && !p.Additional))?.Node==b,"turn only the numbered entrance");
+        Require(side==a.SideGate(1) && side.Number==2 && side.Flow==GateFlow.Pair && side.RetuneAt==retune &&
+            sim.Other(side)==b.SideGate(1) && sim.OpenGates==4 && sim.FieldLoad==10,"south route unchanged");
+        yield return null; yield return end;
+        Require(Edge(2).ClassListContains("current") && !Edge(0).enabledInHierarchy &&
+            sim.SecondsUntil(a.RetuneAt)>0 && CanInteract,"gate retune locks the old edge");
+        float speed=Time.timeScale, deadline=Time.realtimeSinceStartup+5;
+        Time.timeScale=1;
+        while(run.ticks-tick<40 && Time.realtimeSinceStartup<deadline) yield return null;
+        Time.timeScale=speed;
+        nextInspectorUpdate=0; RefreshInspector();
+        Require(run.ticks-tick>=40 && sim.Phase==SimPhase.Wave && CanInteract && selectedUnit==a &&
+            Edge(0).enabledInHierarchy && !Edge(1).enabledInHierarchy,"battle continues through gate cooldown");
+        gravity.Hp=0;
+        run.Step(); board.Refresh(.05f); nextInspectorUpdate=0; RefreshInspector();
+        Require(!a.ObsSpace && !Edge(3).enabledInHierarchy && !side.Online && side.Number==2,"silent gate limits");
+
+        BoardClick(FrontierPoint(anchor.Row,anchor.Col,.4f));
+        yield return null; yield return end;
+        Require(selectedUnit==anchor && Edge(1).ClassListContains("current") && !Edge(3).enabledInHierarchy &&
+            sim.ImageOf(observer.Id)?.Lane==0,"anchor faces south at top boundary");
+        n=run.commands.Count;
+        Press(Edge(0));
+        yield return null; yield return end;
+        cmd=run.commands[run.commands.Count-1];
+        var image=sim.ImageOf(observer.Id);
+        Require(run.commands.Count==n+1 && cmd.action==CampaignRun.Action.TurnEdge && cmd.id==anchor.Id &&
+            cmd.col==0 && anchor.Facing==0 && Edge(0).ClassListContains("current") && Edge(1).enabledInHierarchy &&
+            image!=null && image.Lane==1 && image.Col==4 && CanInteract,"anchor turns and relocates the projection");
+        Capture("AnchorInspector");
+        Require(PinAt(FrontierPoint(b.Row,b.Col,.36f)) && selectedUnit==b,"select numbered exit");
+        yield return null; yield return end;
+        n=run.commands.Count;
+        Press(Flow(1));
+        Require(run.commands.Count==n+1 && b.Flow==GateFlow.Entrance && b.Channel==1 && b.Facing==0 &&
+            b.SideGate(1).Number==2 && !Flow(2).enabledInHierarchy && sim.OpenGates==0,
+            "change exit to inlet without renumbering or leaving a phantom connection");
+        run=previous; sim=run.Sim; dirty=wasDirty;
         ResetBoard(true);
     }
 

@@ -295,7 +295,7 @@ public sealed partial class GameBootstrap : MonoBehaviour
         }
         if (paused) return;
         if (CanInteract && Input.GetKeyDown(KeyCode.Space)) EarlyWave();
-        if (CanInteract && Input.GetMouseButtonDown(1))
+        if (CanInteract && !curveGesture && Input.GetMouseButtonDown(1))
         {
             tool = CampaignRun.Action.Deploy;
             ClearSelection();

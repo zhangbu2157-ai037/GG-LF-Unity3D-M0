@@ -16,6 +16,10 @@ public sealed partial class GameBootstrap
     CanonicalEnemy selectedEnemy;
     bool pinned, inspectedImage;
     Label inspectorHint;
+    VisualElement curvePanel, curveFill;
+    SliderInt curveSlider;
+    Label curveEnergy, curveReduction, curveCapacity, curveNotice;
+    bool curveGesture;
     float nextInspectorUpdate;
     static readonly Color Mint = new Color(.47f,.95f,.74f);
     static readonly Color Coral = new Color(1f,.57f,.42f);
@@ -87,6 +91,8 @@ public sealed partial class GameBootstrap
         healthFill.style.height = Length.Percent(100);
         track.Add(healthFill);
         inspector.Add(track);
+        BuildCurvatureControl();
+        BuildFacingControl();
         details = new ScrollView(ScrollViewMode.Vertical);
         details.style.flexGrow = 1;
         details.style.flexShrink = 1;
@@ -141,6 +147,79 @@ public sealed partial class GameBootstrap
         restartHint.style.unityTextAlign = TextAnchor.MiddleCenter;
     }
 
+    void BuildCurvatureControl()
+    {
+        // Keep the control outside the scrolling attributes so a touch drag stays on the track.
+        curvePanel = new VisualElement { name = "CurvatureControl" };
+        curvePanel.style.display = DisplayStyle.None;
+        inspector.Add(curvePanel);
+        Label Readout(string caption, string key, Color color)
+        {
+            var row = new VisualElement();
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.justifyContent = Justify.SpaceBetween;
+            row.style.alignItems = Align.Center;
+            curvePanel.Add(row);
+            TextBlock(row,caption,15,Muted);
+            var label = TextBlock(row,"",17,color);
+            label.name = key;
+            return label;
+        }
+        curveEnergy = Readout("曲率能耗","InspectorCurveEnergy",GoldInk);
+        int limit = CurveLimit(GameData.Card("curvature_amp"));
+        curveSlider = new SliderInt(0,limit) { name = "InspectorCurvature" };
+        curvePanel.Add(curveSlider);
+        var track = curveSlider.Q(className:"unity-base-slider__tracker");
+        if (track != null)
+        {
+            curveFill = new VisualElement { name = "CurveFill", pickingMode = PickingMode.Ignore };
+            track.Add(curveFill);
+        }
+        var scale = new VisualElement { name = "CurveScale", pickingMode = PickingMode.Ignore };
+        curvePanel.Add(scale);
+        for (int i=0; i<=4; i++) TextBlock(scale,(i*limit/4).ToString(),13,Muted);
+        curveReduction = Readout("卡牌冷却缩减","InspectorCurveReduction",Mint);
+        curveCapacity = Readout("剩余门容量","InspectorCurveCapacity",PortalInk);
+        curveNotice = TextBlock(curvePanel,"",13,GoldInk,4);
+        curveSlider.RegisterCallback<PointerDownEvent>(evt => {
+            if (evt.isPrimary && evt.button==0) curveGesture=true;
+        },TrickleDown.TrickleDown);
+        curveSlider.RegisterValueChangedCallback(evt => {
+            if (!SelectedAmplifier) return;
+            if (CanInteract) SetCurve(selectedUnit,evt.newValue);
+            RefreshCurvature();
+        });
+    }
+
+    bool SelectedAmplifier => pinned && !inspectedImage && selectedUnit != null &&
+        selectedUnit.Alive && selectedUnit.Ability == "obs_curvature";
+
+    static int CurveLimit(CardDef def) => (int)(def.MaxDrain > 0 ? def.MaxDrain : 16);
+
+    bool SetCurve(CanonicalUnit unit, int value)
+    {
+        if (!run.Issue(CampaignRun.Action.Curvature,col:value,id:unit.Id)) return false;
+        dirty = true;
+        return true;
+    }
+
+    void RefreshCurvature()
+    {
+        // Read back the command result, including power loss and any gates closed by the new limit.
+        int setting = (int)selectedUnit.CurveDrain;
+        if (curveSlider.value != setting) curveSlider.SetValueWithoutNotify(setting);
+        if (curveFill != null) curveFill.style.width = Length.Percent(100f*setting/curveSlider.highValue);
+        bool infinite = sim.InfiniteEnergyActive;
+        bool powered = selectedUnit.EnergyActive && !infinite;
+        curveEnergy.text = (powered ? setting : 0)+" / 秒";
+        curveReduction.text = Number(100*sim.CurvatureReduction)+"%";
+        curveCapacity.text = sim.Modern ? Mathf.Max(0,sim.GateCapacity-sim.OpenGates)+" / "+sim.GateCapacity+" 扇" : "未启用";
+        string notice = !powered ? (infinite ? "无尽能源" : "断电")+" · 设定 "+setting+" / 秒" :
+            sim.Modern && sim.SupplyStage < 2 ? "供能不足，门网受限" : "";
+        curveNotice.text = notice;
+        curveNotice.style.display = notice.Length > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+    }
+
     void SetPaused(bool value)
     {
         if (value) ClearSelection();
@@ -178,6 +257,8 @@ public sealed partial class GameBootstrap
     void HideInspector()
     {
         pinned = inspectedImage = false;
+        if (curvePanel != null) curvePanel.style.display = DisplayStyle.None;
+        if (facingPanel != null) facingPanel.style.display = DisplayStyle.None;
         selectedUnit = null;
         selectedEnemy = null;
         if (inspector != null) inspector.style.display = DisplayStyle.None;
@@ -192,6 +273,17 @@ public sealed partial class GameBootstrap
             return false;
         }
         pinned = true;
+        if (!inspectedImage && HasFacingControl(selectedUnit))
+        {
+            facingPanel.style.display = DisplayStyle.Flex;
+            RefreshFacing(selectedUnit);
+        }
+        if (SelectedAmplifier)
+        {
+            curvePanel.style.display = DisplayStyle.Flex;
+            RefreshCurvature();
+            nextInspectorUpdate = 0;
+        }
         inspectorHint.text = "已选中    ·    右键取消";
         inspectorHint.style.color = GoldInk;
         board.SetSelection(selectedUnit?.Id ?? selectedEnemy.Id,selectedEnemy != null,true);
@@ -207,7 +299,8 @@ public sealed partial class GameBootstrap
         if (enemy) selectedEnemy = sim.Enemies.Find(e => e.Id == id && e.Alive);
         else selectedUnit = sim.Units.Find(u => u.Id == id && u.Alive);
         if (!HasSelection) return false;
-        inspectorHint.text = "左键选中    ·    部署优先";
+        inspectorHint.text = !image && selectedUnit?.Ability=="obs_curvature" ? "左键选中后可拖动调节曲率" :
+            !image && HasFacingControl(selectedUnit) ? "左键选中后可调节朝向" : "左键选中    ·    部署优先";
         inspectorHint.style.color = Muted;
         board.SetSelection(id,enemy);
         inspector.style.display = DisplayStyle.Flex;
@@ -314,7 +407,9 @@ public sealed partial class GameBootstrap
             }
             info.Append("\n部署费用    "+Number(sim.EffectiveCost(d)));
             if (d.EnergyPerSecond != 0) info.Append("\n基础能量收支    "+Number(d.EnergyPerSecond)+" / 秒");
-            if (u.Ability == "obs_curvature") info.Append("\n曲率消耗    "+Number(u.CurveDrain)+" / 秒");
+            if (SelectedAmplifier) RefreshCurvature();
+            else if (u.Ability == "obs_curvature") info.Append("\n曲率设定    "+Number(u.CurveDrain)+" / 秒");
+            if (pinned && !inspectedImage && HasFacingControl(u)) RefreshFacing(u);
             if (u.Ability=="obs_node")
             {
                 int count=0;

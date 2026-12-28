@@ -1,4 +1,70 @@
 /* Slate surfaces, warm energy and protocol colours supplied by GameData. */
+#CurvatureControl, #InspectorFacing {
+    flex-shrink: 0;
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background-color: #112831;
+    border-width: 1px;
+    border-color: #25464d;
+}
+#InspectorFacing Button {
+    /* Selection and direction can both change in one frame. Never fade from the previous unit. */
+    transition-duration: 0ms;
+    flex-grow: 1;
+    flex-basis: 0;
+    height: 36px;
+    margin: 6px 2px 0;
+    padding: 0;
+    font-size: 14px;
+    color: #d3edf1;
+    background-color: #193944;
+    border-color: #3a626c;
+}
+#InspectorFacing Button:hover { background-color: #245461; border-color: #5ceaff; }
+#InspectorFacing Button:disabled { opacity: 0.48; }
+#InspectorFacing Button.current {
+    opacity: 1;
+    color: #05222b;
+    background-color: #66e6ea;
+    border-color: #66e6ea;
+}
+#InspectorCurvature {
+    flex-shrink: 0;
+    height: 36px;
+    margin: 2px 0 0;
+}
+#InspectorCurvature .unity-base-slider__tracker {
+    height: 6px;
+    border-width: 0;
+    border-radius: 3px;
+    background-color: #36535c;
+}
+#CurveFill {
+    height: 100%;
+    border-radius: 3px;
+    background-color: #5be2c2;
+}
+#InspectorCurvature .unity-base-slider__dragger {
+    width: 16px;
+    height: 24px;
+    border-radius: 5px;
+    border-width: 2px;
+    border-color: #112831;
+    background-color: #e6fff6;
+}
+#InspectorCurvature:hover .unity-base-slider__dragger { background-color: #79f2c2; }
+#CurveScale {
+    flex-direction: row;
+    justify-content: space-between;
+    margin: -5px -2px 7px;
+}
+#CurveScale > Label {
+    width: 20px;
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-center;
+}
 Button {
     border-width: 1px;
     border-color: #2c444d;

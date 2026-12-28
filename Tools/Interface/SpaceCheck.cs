@@ -172,6 +172,15 @@ public sealed partial class GameBootstrap
         yield return null;
         Require(PinAt(SpacePoint(0,6,.34f)) && selectedUnit == lab.A.Node,"inspect node");
         yield return eof;
+        var left=inspector.Q<Button>("InspectorEdge2");
+        var right=inspector.Q<Button>("InspectorEdge0");
+        Require(!inspector.Q<Button>("InspectorEdge3").enabledInHierarchy,"lab north edge blocked");
+        Press(left);
+        yield return null;
+        Require(lab.A.Edge==CellEdge.West && lab.A.Number==2 && lab.Linked && pinned,"turn A from inspector");
+        Press(right);
+        yield return null; yield return eof;
+        Require(lab.A.Edge==CellEdge.East && lab.Linked && right.ClassListContains("current"),"restore A from inspector");
         Capture("GateDetails");
         ClearSelection();
         Time.captureFramerate = 30;
