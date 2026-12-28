@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Unity,[switch]$Web,[switch]$Full,[switch]$PlayMode,[switch]$FirstField,[switch]$SecondField,[switch]$EndlessSweep)
+param([string]$Unity,[switch]$Web,[switch]$Full,[switch]$PlayMode,[switch]$FirstField,[switch]$SecondField,[switch]$ThirdField,[switch]$EndlessSweep)
 $ErrorActionPreference='Stop'
 $project=(Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $version=((Get-Content -LiteralPath "$project/ProjectSettings/ProjectVersion.txt" -First 1) -split ' ')[1]
@@ -111,6 +111,13 @@ try {
         [void](Invoke-RecordedSuite 'second-distinct' './Tools/Frontier/Check.ps1' @{Seeds=10;Distinct=$true;SecondField=$true})
         [void](Invoke-RecordedSuite 'second-tactics' './Tools/Frontier/Check.ps1' @{Seeds=10;Tactics=$true;SecondField=$true})
         [void](Invoke-RecordedSuite 'second-frontier' './Tools/Frontier/Check.ps1' @{Seeds=10;Survey=10;SecondField=$true})
+    }
+    if ($Full -or $ThirdField) {
+        [void](Invoke-RecordedSuite 'third-layers' './Tools/Parity/Layers.ps1' @{ThirdField=$true})
+        [void](Invoke-RecordedSuite 'third-distinct' './Tools/Frontier/Check.ps1' @{Seeds=10;Distinct=$true;ThirdField=$true})
+        [void](Invoke-RecordedSuite 'third-tactics' './Tools/Frontier/Check.ps1' @{Seeds=10;Tactics=$true;ThirdField=$true})
+        [void](Invoke-RecordedSuite 'third-frontier' './Tools/Frontier/Check.ps1' @{Seeds=10;Survey=10;ThirdField=$true})
+        [void](Invoke-RecordedSuite 'third-endless' './Tools/Frontier/Check.ps1' @{Seeds=125;EndlessSweep=$true;ThirdField=$true})
     }
     if ($Full) {
         [void](Invoke-RecordedSuite 'legacy' './Tools/Headless/CompareWaves.ps1')

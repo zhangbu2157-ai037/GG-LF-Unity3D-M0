@@ -9,10 +9,10 @@ namespace GeneGearSim.Canonical
         // After CompleteWave: rewards, repair and expansion are final. No live enemies,
         // pending spawns or open report. The new simulation already owns the rule tables.
         // Versions 4 and 5 have the same fields. Their next wave uses different gate rules.
-        // Only positions with independent edge settings need version 6. A single
-        // opening per node keeps the original layout and byte-for-byte replay.
-        const int BoundaryVersion = 6;
-        int CheckpointVersion => 2+FieldRevision;
+        // Field 3 writes v5 or v6 depending on side gates. Field 4 always
+        // writes a per-node edge mask, and cannot be replayed as field 3.
+        const int BoundaryVersion = 7;
+        int CheckpointVersion => FieldRevision==4 ? 7 : 2+FieldRevision;
 
         internal string CaptureBoundary(uint seed, int tick)
         {
@@ -22,7 +22,7 @@ namespace GeneGearSim.Canonical
             using (var output = new BinaryWriter(buffer))
             {
                 int schema=CheckpointVersion;
-                if (FieldRevision>=3 && (Units.Exists(u=>u.Sides!=null) || Bench.Exists(u=>u.Sides!=null))) schema=6;
+                if (FieldRevision==3 && (Units.Exists(u=>u.Sides!=null) || Bench.Exists(u=>u.Sides!=null))) schema=6;
                 output.Write(schema);
                 output.Write(seed);
                 output.Write(tick);

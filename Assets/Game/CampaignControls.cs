@@ -326,7 +326,7 @@ public sealed partial class GameBootstrap
             BattleTouch(t.fingerId,t.position,t.phase,Input.touchCount > 1);
             return;
         }
-        finger = -1;
+        CancelTouch();
         if (Application.isMobilePlatform || !Input.mousePresent || !Application.isFocused)
         {
             CancelDrag();
@@ -338,22 +338,34 @@ public sealed partial class GameBootstrap
     bool BoardPoint(Vector2 p) => p.x >= 0 && p.x < Screen.width && p.y >= 0 &&
         p.y < Screen.height && OnBattleField(p);
 
+    void CancelTouch()
+    {
+        finger = -1;
+        touchFrame = -2;
+        tapPending = false;
+    }
+
     void BattleTouch(int id, Vector2 point, TouchPhase phase, bool multi)
     {
-        if (multi || phase == TouchPhase.Canceled || !BoardPoint(point))
+        if (!CanInteract || multi || phase == TouchPhase.Canceled || !BoardPoint(point))
         {
-            finger = -1;
+            CancelTouch();
             return;
         }
         if (phase == TouchPhase.Began)
         {
-            // A touch on the field ends the previous mouse hover on hybrid devices.
-            HideInspector();
+            // Drop a transient mouse hover, but keep the pinned unit for a second tap.
+            // BoardClick resolves deployment, inspection and movement on release.
+            if (!pinned) HideInspector();
             finger = id;
             previousPoint = touchStart = point;
             tapPending = true;
         }
-        else if (finger != id || touchFrame != Time.frameCount-1) return;
+        else if (finger != id || touchFrame != Time.frameCount-1)
+        {
+            CancelTouch();
+            return;
+        }
         float slop = Mathf.Max(10f,Screen.height*.015f);
         if ((point-touchStart).sqrMagnitude > slop*slop) tapPending = false;
         if (CollectAlong(previousPoint,point,true)) tapPending = false;
@@ -362,7 +374,7 @@ public sealed partial class GameBootstrap
         if (phase == TouchPhase.Ended)
         {
             if (tapPending) BoardClick(point);
-            finger = -1;
+            CancelTouch();
         }
         else if (tapPending) HoverTile(point);
     }

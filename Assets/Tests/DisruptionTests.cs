@@ -89,6 +89,56 @@ namespace GeneGearTests
             CollectionAssert.AreEqual(Measurements(false),Measurements(true));
         }
 
+        [TestCase(CampaignRun.FirstFieldRules,false)]
+        [TestCase(CampaignRun.SecondFieldRules,false)]
+        [TestCase(CampaignRun.ThirdFieldRules,false)]
+        [TestCase(CampaignRun.FrontierRules,true)]
+        public void HighEnergyResistanceIncludesLaterSourcesAndTemporaryLenses(string rules,bool combined)
+        {
+            Start();
+            b.rules=rules;
+            Assert.IsTrue(b.Restore("chaos",true));
+            s=b.Sim;
+            var eye=Fixture("overclock",1,3);
+            var tower=Fixture("gravity_controller",2,4);
+            eye.EnergyActive=tower.EnergyActive=true;
+            eye.ObsHigh=false;
+            s.FieldAcceleration(2,3,1,out double row,out double full);
+            Assert.Greater(full,0);
+            Assert.Less(row,0);
+            eye.ObsHigh=true;
+            s.FieldAcceleration(2,3,1,out double vertical,out double after);
+            Assert.AreEqual(row,vertical,1e-8);
+            Assert.AreEqual(combined ? full*.5 : full,after,1e-8);
+            s.Units.Reverse();
+            s.FieldAcceleration(2,3,1,out _,out double before);
+            Assert.AreEqual(full*.5,before,1e-8);
+
+            tower.EnergyActive=false;
+            s.GravityLensFields.Add(new GravityLensField{Row=2,Col=4,NextTick=999,ExpiresAt=10});
+            s.FieldAcceleration(2,3,1,out _,out double lens);
+            Assert.AreEqual(combined ? 1.8 : 3.6,lens,1e-8);
+        }
+
+        [Test]
+        public void OverlappingHighEnergyFieldsDampenOnlyNetOutwardPull()
+        {
+            Start();
+            var first=Fixture("overclock",1,3);
+            var second=Fixture("overclock",3,3);
+            first.EnergyActive=second.EnergyActive=true;
+            first.ObsHigh=second.ObsHigh=true;
+            var amp=Fixture("curvature_amp",2,5);
+            amp.EnergyActive=true; amp.CurveDrain=16;
+            s.GravityLensFields.Add(new GravityLensField{Row=2,Col=2,NextTick=999,ExpiresAt=10});
+            // The amplifier adds 4 and the lens subtracts 3.6 before the two fields and mass.
+            s.FieldAcceleration(2,3,2,out _,out double outward);
+            Assert.AreEqual((4-3.6)*.5*.5/2,outward,1e-8);
+            amp.EnergyActive=false;
+            s.FieldAcceleration(2,3,2,out _,out double inward);
+            Assert.AreEqual(-3.6/2,inward,1e-8);
+        }
+
         [Test]
         public void RightHandedFlightAndExecutionResistLeftControlUnlessDualLocked()
         {
@@ -981,6 +1031,50 @@ namespace GeneGearTests
             var next=s.SpawnVariant("crawler",Strain.Base,3,4);
             observer.Cooldown=0; Step();
             Assert.AreEqual(95,next.Stability);
+        }
+
+        [Test]
+        public void ProjectedFrequencyShotDistinguishesBodyFromImage()
+        {
+            ShotFromImage(CampaignRun.FrontierRules,false,95,false);
+            ShotFromImage(CampaignRun.FrontierRules,true,100,true);
+        }
+
+        [TestCase(CampaignRun.FirstFieldRules)]
+        [TestCase(CampaignRun.SecondFieldRules)]
+        [TestCase(CampaignRun.ThirdFieldRules)]
+        public void EarlierProjectedFrequencyShotsKeepSilencerBodyImmunity(string rules)
+        {
+            ShotFromImage(rules,false,100,false);
+            ShotFromImage(rules,true,100,false);
+        }
+
+        void ShotFromImage(string rules,bool targetImage,int stability,bool showResistance)
+        {
+            Start();
+            b.rules=rules;
+            Assert.IsTrue(b.Restore("chaos",true));
+            s=b.Sim; s.Energy=5000;
+            Put("space_accumulator",0,0);
+            Put("protocol_tower",0,2);
+            var observer=Put("gravity_well",2,1);
+            observer.Cooldown=10; // Only the reflected observer can shoot on this step.
+            Assert.IsTrue(s.TurnEdge(0,1));
+            Put(Workshop.Mirror,2,1);
+            Put(Workshop.Mirror,2,5);
+            var e=s.SpawnVariant("silencer",Strain.Space,targetImage ? 2 : 3,5);
+            e.Speed=0;
+            var cues=new List<BattleCue>();
+            s.Presented+=cues.Add;
+            Step();
+            Assert.AreEqual(3,s.ImageOf(observer.Id).Lane);
+            Assert.AreEqual(targetImage ? 3 : 2,s.ImageOf(e.Id).Lane);
+            var shot=cues.Single(x=>x.Type==BattleCueType.Mirror && x.Source==observer.Id && x.Target==e.Id);
+            Assert.IsTrue(shot.FromImage);
+            Assert.AreEqual(targetImage,shot.AtImage);
+            Assert.AreEqual(stability,e.Stability,1e-6);
+            Assert.AreEqual(showResistance ? 1 : 0,cues.Count(x=>x.Type==BattleCueType.Resist &&
+                x.Source==observer.Id && x.Target==e.Id && x.FromImage && x.AtImage));
         }
 
         [Test]

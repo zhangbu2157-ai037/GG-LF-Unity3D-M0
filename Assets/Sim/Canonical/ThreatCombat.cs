@@ -78,9 +78,9 @@ namespace GeneGearSim.Canonical
         static bool InBlast(CanonicalUnit u,int top,int left,int bottom,int right) =>
             u.Row<=bottom && u.Row+u.Size>top && u.Col<=right && u.Col+u.Size>left;
 
-        bool GripConnected(CanonicalEnemy e,CanonicalUnit victim)
+        bool GripConnected(CanonicalEnemy e,CanonicalUnit victim,out EdgePortal port)
         {
-            if (!ReachThrough(e,victim,2,out var port,e.GripEntrance) || port.Node.Id!=e.GateShot) return false;
+            if (!ReachThrough(e,victim,2,out port,e.GripEntrance) || port.Node.Id!=e.GateShot) return false;
             return e.GripEntrance==null || port.Number==e.GripNumber && Other(port)==e.GripExit;
         }
 
@@ -90,7 +90,7 @@ namespace GeneGearSim.Canonical
             if (e.Captive==0) return false;
             victim=UnitById(e.Captive);
             if (victim==null || !victim.Alive || victim.PhaseTimer>0 || victim.ImmuneReality || e.Grip<=Time || e.StunTimer>0 ||
-                (e.GateShot!=0 ? !GripConnected(e,victim) :
+                (e.GateShot!=0 ? !GripConnected(e,victim,out _) :
                 e.HostMass>0 ? !WithinReach(victim,e.PosRow,e.ColF,1.25) :
                 Math.Abs(victim.Col-e.ColF)>1.25 || Math.Abs(victim.Row-e.Row)>1))
             {
@@ -321,9 +321,11 @@ namespace GeneGearSim.Canonical
                 if (Time>=e.SkillAt)
                 {
                     e.SkillAt=Time+e.Interval; e.Signals.Attacks++;
+                    ReadRemoteGrip(e,out var entrance,out var exit);
                     double before=u.Hp;
                     DamageUnit(u,DrainPower(e),t); e.Hp=Math.Min(e.MaxHp,e.Hp+Math.Max(0,before-Math.Max(0,u.Hp)));
-                    Cue(BattleCueType.Vine,0,e.TypeId,u.Row,u.Col,u.Id,fromEnemy:e);
+                    Cue(BattleCueType.Vine,0,e.TypeId,u.Row,u.Col,u.Id,fromEnemy:e,
+                        aimRow:entrance?.Row,aimCol:entrance?.Col,exit:exit);
                 }
                 return true;
             }

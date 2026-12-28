@@ -10,7 +10,7 @@ namespace GeneGearSim.Canonical
         public string Obstacle;
         public bool Allowed => string.IsNullOrEmpty(Obstacle);
         public string Text => Genes+"G "+Machines+"M · 稳定 "+Stability+(Overload ? " 过载" : "")+" · "+
-            Workshop.HandName(Hand)+(Antibody==2 ? " 双锁" : Antibody!=0 ? " 单锁匹配" : " 无对应抗体");
+            Workshop.HandName(Hand)+(Hand==0 ? " 不转化" : Antibody==2 ? " 双锁" : Antibody!=0 ? " 单锁匹配" : " 无对应抗体");
     }
 
     public sealed partial class CanonicalSimulation
@@ -20,7 +20,7 @@ namespace GeneGearSim.Canonical
         public string FieldRules { get; private set; }
         public int FieldRevision { get; private set; }
         public bool FirstField => FieldRevision==1;
-        public bool CurrentField => FieldRules==CampaignRun.FrontierRules;
+        public bool CurrentField => FieldRevision>=3;
         public bool Outside => Plan!=null && Plan.Outside;
         public int StatOverloads, StatConversions, StatBetrayals, StatForges;
         public double OverloadDamage;
@@ -50,7 +50,12 @@ namespace GeneGearSim.Canonical
         bool Reject(string reason) { LastError=reason; return false; }
         public bool Overload(CanonicalUnit u) => Modern ? u.Overloaded : u.Stability<OverloadThreshold;
         bool Live => Phase==SimPhase.Prep || Phase==SimPhase.Wave;
-        public AssemblyForecast Forecast(CanonicalUnit u,string part,bool remove=false)
+        public AssemblyForecast Forecast(CanonicalUnit u,string part,bool remove=false) =>
+            CheckAssembly(u,part,remove,preview:true);
+
+        // A preview describes the state after the neighbor refresh. The actual
+        // order still uses the original pre-refresh check when clearing overload.
+        AssemblyForecast CheckAssembly(CanonicalUnit u,string part,bool remove,bool preview)
         {
             var f=new AssemblyForecast();
             if (!Modern || u==null || !u.Alive || !Live) { f.Obstacle="当前不能装配"; return f; }
@@ -62,8 +67,9 @@ namespace GeneGearSim.Canonical
             string to=frame ? remove ? "" : part : u.Structure;
             f.Genes=g; f.Machines=m;
             f.Hand=Workshop.Hand(g,m)*(u.Flipped ? -1 : 1);
-            f.Antibody=Plan.Immunity(u.CardId,f.Hand);
-            f.Stability=EffectiveStability(u,g,m,part=="root_lock" ? !remove : u.Parts.Contains("root_lock"));
+            f.Antibody=f.Hand==0 ? 0 : Plan.Immunity(u.CardId,f.Hand);
+            f.Stability=EffectiveStability(u,g,m,part=="root_lock" ? !remove : u.Parts.Contains("root_lock"),
+                preview ? part : null,remove);
             f.Overload=f.Stability<=Workshop.Threshold || (!remove && u.Overloaded);
             bool installed=frame ? u.Structure==part : u.Parts.Contains(part);
             if (u.Fused) f.Obstacle="灰腐形态已融合，装配冻结";
@@ -81,7 +87,7 @@ namespace GeneGearSim.Canonical
         bool Fit(string part,int row,int col,bool remove)
         {
             var u=UnitAtCell(row,col);
-            var f=Forecast(u,part,remove);
+            var f=CheckAssembly(u,part,remove,preview:false);
             if (!f.Allowed) return Reject(f.Obstacle);
             if (remove) Warehouse.Add(part); else Warehouse.Remove(part);
             if (Workshop.Tier(part)>0)
@@ -190,16 +196,24 @@ namespace GeneGearSim.Canonical
             StatForges++; EmitSound("mod");
         }
 
-        int EffectiveStability(CanonicalUnit u,int g,int m,bool anchored)
+        int EffectiveStability(CanonicalUnit u,int g,int m,bool anchored,string previewPart=null,bool remove=false)
         {
             int value=Workshop.Stability(g,m);
             if (u.Instability>0 || value<100)
             {
                 int bonus=0;
+                bool predict=previewPart!=null;
                 foreach(var ally in Units)
                 {
+                    // In field-1/2 only earlier neighbors have refreshed when
+                    // the host is processed. Later rules refresh all levels first.
+                    if (ally==u && FieldRevision<3) predict=false;
                     if (ally==u || !ally.Alive || !Near(ally,u,1)) continue;
-                    if (ally.CardId=="sprout") bonus+=Math.Min(4,ally.SynergyLevel);
+                    if (ally.CardId=="sprout")
+                    {
+                        int level=predict ? CountSynergy(ally,u,previewPart,remove) : ally.SynergyLevel;
+                        bonus+=Math.Min(4,level);
+                    }
                     if (ally.CardId=="wood_wall" && Cells[ally.Row,ally.Col].Terrain==WebTerrain.Root) bonus+=8;
                 }
                 if (Outside && Plan.Site.Mission==Mission.Cone && u.CardId=="ark_sniper") bonus+=10;

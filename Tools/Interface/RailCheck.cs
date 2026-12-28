@@ -342,6 +342,100 @@ public sealed partial class GameBootstrap
         pickupOk &= !HasSelection && run.commands.Count==single+1 && run.commands[single].action==CampaignRun.Action.Move &&
             run.commands[single].id==lone.Id && lone.MoveDuration>0;
         Debug.Log("Empty ground direct order="+pickupOk);
+
+        // Touch uses the same deployed card and pinned-unit priority as a normal click.
+        IEnumerator Tap(Vector2 position)
+        {
+            BattleTouch(5,position,TouchPhase.Began,false);
+            yield return null;
+            BattleTouch(5,position,TouchPhase.Ended,false);
+        }
+        NewGame("chaos",endless:true);
+        lone=Place("ark_infantry",2,2,0);
+        selectedCard=null;
+        for(int i=0;i<16;i++) board.Refresh(.05f);
+        yield return null;
+        SetPaused(true);
+        yield return Tap(Point(2,2));
+        bool touch=!HasSelection;
+        SetPaused(false);
+        watching=run.Watch("chaos",true);
+        yield return Tap(Point(2,2));
+        touch &= watching!=null && !HasSelection;
+        watching=null;
+        yield return Tap(Point(2,2));
+        touch &= pinned && selectedUnit==lone;
+        BattleTouch(6,Point(2,3),TouchPhase.Began,false);
+        yield return null;
+        BattleTouch(6,Point(2,3),TouchPhase.Moved,true);
+        yield return null;
+        BattleTouch(6,Point(2,3),TouchPhase.Ended,false);
+        touch &= pinned && selectedUnit==lone && run.commands.Count==0;
+        sim.Motes.Add(new CanonicalMote { Id=sim.NextEntityId++,Row=2,ColF=3,Life=6,MaxLife=6,Value=22 });
+        BattleTouch(7,Point(2,1,1.38f),TouchPhase.Began,false);
+        yield return null;
+        BattleTouch(7,Point(2,3,1.38f),TouchPhase.Moved,false);
+        yield return null;
+        BattleTouch(7,Point(2,3),TouchPhase.Ended,false);
+        touch &= pinned && selectedUnit==lone && sim.Motes.Count==0 && run.commands.Count==1 &&
+            run.commands[0].action==CampaignRun.Action.Collect && lone.MoveDuration==0;
+        yield return Tap(Point(2,3));
+        touch &= !HasSelection && run.commands.Count==2 && run.commands[1].action==CampaignRun.Action.Move &&
+            run.commands[1].id==lone.Id && lone.MoveDuration>0;
+        Debug.Log("Touch pin, pause, replay, pinch, sweep and one move="+touch);
+        pickupOk &= touch;
+
+        sim.Time=lone.MoveStartTime+lone.MoveDuration*.5;
+        var mid=CanonicalSimulation.MoveVisualPoint(lone,.5);
+        RefreshMinimap();
+        bool map=MapDot(mid.Row,mid.Col,new Color(.37f,.82f,.48f));
+        // The old campaign has no mirrors. Check a moving enemy before switching to the lab.
+        AttachRun(new CampaignRun("third",true,42u));
+        var foe=sim.SpawnEnemyAt("crawler",1,4,500);
+        foe.PosRow=1.375;
+        RefreshMinimap();
+        var red=new Color(.88f,.35f,.31f);
+        map &= sim.Images.Count==0 && MapDot(foe.PosRow,4,red) && !MapDot(foe.Row,4,red);
+        NewGame("third",spatialLab:true);
+        run.Issue(CampaignRun.Action.EarlyStart);
+        sim.SpawnQueue.Clear();
+        run.Step();
+        RefreshMinimap();
+        map &= sim.Lab.Reflecting && MapDot(3,1,Color.cyan);
+        run.Issue(CampaignRun.Action.SetCircuit,(int)LabCircuit.Mirror,0);
+        RefreshMinimap();
+        map &= !sim.Lab.Reflecting && !MapDot(3,1,Color.cyan);
+        Debug.Log("Minimap moving unit, old campaign and lab mirror="+map);
+        pickupOk &= map;
+
+        NewGame("chaos",endless:true);
+        lone=Place("ark_infantry",1,2,0);
+        var anchor=Place("phase_anchor",1,3,0);
+        sim.SpawnEnemyAt("crawler",1,4,500);
+        bool mirror=run.Issue(CampaignRun.Action.TurnEdge,col:1,id:anchor.Id);
+        selectedCard=null;
+        for(int i=0;i<16;i++) board.Refresh(.05f);
+        RefreshMinimap();
+        mirror &= sim.Images.Count==2 && MapDot(2,2,Color.cyan) && MapDot(2,4,GoldInk);
+        int marked=run.commands.Count;
+        yield return Tap(Point(2,2));
+        mirror &= pinned && selectedUnit==lone && inspectedImage;
+        yield return Tap(Point(3,2));
+        mirror &= run.commands.Count==marked && lone.MoveDuration==0;
+        sim.Energy=0;
+        mirror &= run.Issue(CampaignRun.Action.TurnEdge,col:1,id:anchor.Id);
+        RefreshMinimap();
+        mirror &= sim.Images.Count==0 && !MapDot(2,2,Color.cyan) && !MapDot(2,4,GoldInk);
+        Debug.Log("Minimap live projections, no projection move and power loss="+mirror);
+        pickupOk &= mirror;
+    }
+
+    bool MapDot(double row,double col,Color32 ink)
+    {
+        int cell=minimapTex.width/MinimapCells;
+        int x=(int)((col+(MinimapCells-sim.Cols)/2+.5)*cell);
+        int y=minimapTex.height-1-(int)((row+(MinimapCells-sim.Rows)/2+.5)*cell);
+        return minimapPixels[y*minimapTex.width+x].Equals(ink);
     }
 
     IEnumerator PreviewHeads()

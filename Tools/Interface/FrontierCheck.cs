@@ -1024,15 +1024,35 @@ public sealed partial class GameBootstrap
         sim.Warehouse.Clear();
         ClearSelection();
         Deploy("purge_spore",1,4);
+        while(sim.Warehouse.Count<sim.WarehouseCap) sim.Warehouse.Add("root_lock");
         OpenDesk(true,2);
         yield return null; yield return end;
+        row=deskBody.Q(key);
+        Require(!row.Query<Button>().ToList().Find(b=>b.text=="回收").enabledSelf &&
+            row.Query<Label>().ToList().Exists(l=>l.text.Contains("仓库空间不足")),"over-capacity remains stay intact");
+        sim.Warehouse.Clear();
+        var other=new Corpse { Id=sim.NextEntityId++,Row=1,Col=4,Name="测试残骸",Card="sprout",Sample=true,Hand=-1,Life=20,MaxLife=28 };
+        sim.Corpses.Add(other);
+        sim.Cells[1,4].OutpostUntil=sim.Time+10;
+        DrawDesk(true);
+        yield return null; yield return end;
+        var otherRow=deskBody.Q("Remains"+other.Id);
+        Require(otherRow.Query<Label>().ToList().Exists(l=>l.text.Contains("左旋芽孢射手样本")),"hand and sample preview");
+        deskBody.ScrollTo(otherRow);
+        yield return null; yield return end;
+        Capture("StackedRemains");
+        double before=sim.Energy;
+        Press(otherRow.Query<Button>().ToList().Find(b=>b.text=="切除"));
+        yield return null; yield return end;
+        Require(sim.Energy==before-18 && !sim.Corpses.Contains(other) && sim.Corpses.Contains(body) &&
+            sim.Cells[1,4].OutpostUntil>sim.Time && run.commands[run.commands.Count-1].id==other.Id,"target corpse not workshop");
         row=deskBody.Q(key);
         var take=row.Query<Button>().ToList().Find(b=>b.text=="回收");
         Require(take!=null && take.enabledSelf && !row.Query<Label>().ToList().Exists(l=>l.text.Contains("病毒可继承")),
             "cleaned tile can be salvaged");
         Press(take);
         yield return null; yield return end; CloseDesk();
-        Require(sim.Warehouse.Count==1 && sim.Warehouse.Contains("coolant"),"remaining component only");
+        Require(sim.Warehouse.Count==1 && sim.Warehouse.Contains("coolant") && run.commands[run.commands.Count-1].id==body.Id,"remaining component only");
         virus.Hp=0;
         run.Step();
         Require(sim.Warehouse.Count==2 && sim.Warehouse.Contains("nerve") && sim.Cargo.recovered==1,"one carrier drop");

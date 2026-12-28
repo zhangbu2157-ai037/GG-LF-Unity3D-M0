@@ -443,7 +443,14 @@ namespace GeneGearSim.Canonical
                     atImage:echo!=null,fromImage:image);
                 if (u.CardId=="gravity_well")
                 {
-                    if (!(victim.Has(Strain.Space) && victim.TypeId=="silencer")) LowerStability(victim,5,u,image,echo);
+                    // Resistance belongs to the target image. Older replays also
+                    // resisted a projected observer hitting the original body.
+                    bool resists=victim.TypeId=="silencer" && victim.Has(Strain.Space) &&
+                        (FieldRevision<4 || echo!=null);
+                    if (!resists) LowerStability(victim,5,u,image,echo);
+                    else if (FieldRevision>=4)
+                        Cue(BattleCueType.Resist,u.Id,u.CardId,echo.Row,echo.Col,victim.Id,
+                            atImage:true,fromImage:image);
                 }
                 else if (echo!=null) HitEcho(echo,u.Damage*SpatialLab.MirrorPower,u.CardId,u,image);
                 else DamageEnemy(victim,u.Damage*SpatialLab.MirrorPower,u.CardId,u,origin:image);

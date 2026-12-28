@@ -94,6 +94,43 @@ namespace GeneGearTests
             Assert.AreEqual(raw,File.ReadAllText(Bank(1)));
         }
 
+        [TestCase(0)]
+        [TestCase(1)]
+        public void FutureRecordingProtectsBothBanksAfterSettlement(int bank)
+        {
+            var file=Open();
+            Assert.IsTrue(file.Settle(Lost(12),"settled"));
+            Assert.IsFalse(file.HasRun);
+            StringAssert.Contains(CampaignRun.Rules,file.LastReplay);
+            ChangeFile(Bank(bank),CampaignSave.Format,x=>x.Replace(CampaignRun.Rules,"future-replay"));
+            var before=new[]{File.ReadAllText(Bank(0)),File.ReadAllText(Bank(1))};
+            var reopened=Open();
+            Assert.IsTrue(reopened.Blocked);
+            StringAssert.Contains("录像",reopened.Error);
+            Assert.IsFalse(reopened.Save(Example()));
+            Assert.IsFalse(reopened.Restart(new CampaignRun("plant",false,9)));
+            for(int i=0;i<2;i++) Assert.AreEqual(before[i],File.ReadAllText(Bank(i)));
+            Assert.IsFalse(Open(2).Blocked);
+            Assert.IsFalse(Open(1,"human").Blocked);
+        }
+
+        [Test]
+        public void DamagedOptionalRecordingCannotRollBackAValidRun()
+        {
+            var file=Open();
+            Assert.IsTrue(file.Settle(Lost(14),"settled"));
+            Assert.IsTrue(file.Save(Example()));
+            string tape=file.LastReplay.Replace("\"","\\\"");
+            for(int i=0;i<2;i++)
+                ChangeFile(Bank(i),CampaignSave.Format,x=>x.Replace(tape,"{"));
+            var reopened=Open();
+            Assert.AreEqual("{",reopened.LastReplay);
+            Assert.IsFalse(reopened.Blocked);
+            Assert.IsNull(reopened.OpenRecording());
+            Assert.IsTrue(reopened.TryResume(out var continued,out _));
+            Assert.AreEqual(80,continued.ticks);
+        }
+
         static void FinishEmptyWave(CampaignRun run)
         {
             Assert.IsTrue(run.Issue(CampaignRun.Action.EarlyStart));

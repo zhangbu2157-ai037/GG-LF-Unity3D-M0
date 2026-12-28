@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { playerVersion,fingerprint,field,fieldId,archivedId,secondId } from './Versions.mjs';
+import { playerVersion,fingerprint,field,fieldId,archivedId,secondId,thirdId } from './Versions.mjs';
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const read=p=>fs.readFileSync(p,'utf8').replace(/^\uFEFF/,'').replace(/\r/g,'');
@@ -35,7 +35,8 @@ if (name==='checkpoints') {
 }
 if (name) {
     assert.ok(Object.hasOwn(expected,name) && source,'Pass a suite name and its Builds directory');
-    const version=name.startsWith('first-') ? archivedId : name.startsWith('second-') ? secondId : fieldId;
+    const version=name.startsWith('first-') ? archivedId : name.startsWith('second-') ? secondId :
+        name.startsWith('third-') ? thirdId : fieldId;
     if (expected[name]['Layers.csv']) {
         assert.equal(read(path.join(source,'Layers.rules')).trim(),version,name+' layer test used a different battle version');
     }

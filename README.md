@@ -4,15 +4,22 @@
 
 ## Windows 快速启动
 
-当前本体版本为 **1.1.4**。运行游戏无需安装 Unity。
+当前本体版本为 **1.1.5**。运行游戏无需安装 Unity。
 
-1. 完整解压 `草坪碎片-3D本体-M0-M5-v1.1.4-Windows-x64.zip`，保留启动器旁边的 `Game` 文件夹。已有 1.1.0–1.1.3 的玩家可解压到新目录，原有档案会自动读取。
+1. 完整解压 `草坪碎片-3D本体-M0-M5-v1.1.5-Windows-x64.zip`，保留启动器旁边的 `Game` 文件夹。已有 1.1.0–1.1.4 的玩家可解压到新目录，原有档案会自动读取。
 2. 双击「草坪碎片启动器」，按 Enter 或点击「开始游戏」。从源码目录直接运行时，打开 `Builds/Windows/草坪碎片启动器.exe`。
 3. 选择协议，选卡后点击地砖部署。空格提前开波，Esc 暂停或保存返回。每个档案、每个协议首局六波，之后新开为无尽。续局保留原有规则。
 
 给启动器快捷方式加上 `--play` 可直接进入协议选择页。游戏已运行时会切回原窗口。「研发实验室 → 设置」可查版本。
 
 「画面亮度」可在 0–100 间拖动，也可聚焦后按方向键。封面提供明暗示意，默认 50，自动保存在本机的 `%LOCALAPPDATA%/GeneGear/LawnFragments3D/brightness.txt`。新启动的游戏读取设置，已运行的游戏切回前台时沿用当前亮度。
+
+### 1.1.5 复核修正
+
+- 触屏点选可移动的友军，再点空地即可下达一次移动命令。小地图补上正式战场的投影，敌人受引力偏移和友军移动时标记随之更新。
+- 装配与拆件会预估相邻芽孢射手共生等级的变化。蓝图会提醒装配中途的过载风险。战场处理页按残骸列出可回收物品、样本手性和切除代价。
+- 新局可以按所选残骸回收和切除。同一格存在多具残骸或临时工坊时可分别处理。修复噬脑病毒拿走最后一件改造后错齿记忆丢失的问题。
+- 新局中，频域投影命中静默异常本体时正常降稳。高能空间观察者会在合并引力和透镜的作用后减弱外推。详见[逐项复核](docs/ROADMAP-3D.md#23-本体复核与修正)。
 
 ### 1.1.4 新局变化
 
@@ -32,7 +39,7 @@
 | 设置 | 修改守备者呼号、亮度、三级画质、战场音量、飞溅特效、核心受击震动和拾取范围。提供 [Web 历史记录导入](docs/SAVES.md#从-web-版带回历史记录)。副官提示可在实验进度页关闭。 |
 | 守备者档案 | 查看最近五次结算的逐波战报，或播放本模式最近一次有录像的结算。无尽录像从最近的清波快照开始。 |
 
-新局使用 `field-3` 规则。较早的 `field-1` 和 `field-2`、旧战役、旧无尽和独立三波实验关保留原规则。详见[本体规则与操作](docs/CAMPAIGN.md)、[从模拟生成的战地手册](docs/FIELD-GUIDE.md)和[文档与实现逐项核对](docs/CONSISTENCY.md)。
+新局使用 `field-4` 规则。较早的 `field-1`、`field-2`、`field-3`、旧战役、旧无尽和独立三波实验关保留原规则。详见[本体规则与操作](docs/CAMPAIGN.md)、[从模拟生成的战地手册](docs/FIELD-GUIDE.md)和[文档与实现逐项核对](docs/CONSISTENCY.md)。
 
 ## 从首局到灰腐探索
 
@@ -132,7 +139,7 @@
 | `pwsh -File Tools/Interface/Check.ps1 -Journey` | 通过已构建的启动器打开同一个独立测试版三次。中途暂停、续局通关，再次启动验证无尽与回放。 |
 | `pwsh -File Tools/Interface/Check.ps1 -Space` | 三波实验室的调度、结果与续局。 |
 | `pwsh -File Tools/Interface/Check.ps1 -RecordSpace` | 在三波检查中录制实机静音视频。用 FFmpeg 编码，ffprobe 核对帧数。 |
-| `pwsh -File Tools/Interface/Check.ps1 -Transition -Heads -Field` | 指针、缩放、列表与多分辨率检查，输出原始切换帧、多头与双源波形。 |
+| `pwsh -File Tools/Interface/Check.ps1 -Transition -Heads -Field` | 指针、缩放、列表与多分辨率检查，输出原始切换帧、多头与双源波形。启动器自检仍限时 40 秒。录制超出该时长时，脚本只对本次独立测试程序再等待最多 300 秒，仍须通过画面、分辨率和交互检查。 |
 | `node Tools/Interface/Frames.mjs Builds/RailQA-切场 Builds/RailQA-本体` | 替换成前述切场和本体测试的目录，分析帧差、亮度和高光比例。 |
 | `node Tools/Interface/Review.mjs Builds/RailQA-切场 Builds/RailQA-三波 Builds/RailQA-本体 Builds/Perf-千敌` | 按顺序填入 `-Transition -Heads -Field`、`-RecordSpace`、`-Frontier` 和 `-Crowd` 的原始输出目录。输出离线实机核对页，含视频、截图与 SHA-256 清单。末尾可再传 `Builds/PackageQA-编号`，核对启动器和游戏程序集后附上启动器预览。 |
 | `pwsh -File Tools/Performance/Measure.ps1 -Crowd` | 千敌同屏的三档帧时和内存。 |

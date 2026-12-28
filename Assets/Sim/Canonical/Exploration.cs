@@ -83,7 +83,10 @@ namespace GeneGearSim.Canonical
 
         public void Remember(CanonicalUnit u)
         {
-            if (!Outside || u==null || u.Parts.Count==0) return;
+            if (!Outside || u==null) return;
+            // An eater takes the physical items before Fallen runs. The slot
+            // counts retain the victim's loadout, including a stolen last part.
+            if (u.Parts.Count==0 && (FieldRevision<4 || u.Genes+u.Machines==0)) return;
             TraceCard=u.CardId; TraceHand=u.Hand; TraceParts=u.Genes+"G "+u.Machines+"M";
         }
         void Fallen(CanonicalUnit u)
@@ -99,7 +102,25 @@ namespace GeneGearSim.Canonical
             Cue(BattleCueType.Remains,u.Id,u.CardId,u.Row,u.Col);
         }
 
-        public Corpse Remains(int row,int col) => Corpses.Find(c=>c.Row==row && c.Col==col && c.Life>0);
+        public Corpse Remains(int row,int col,int id=0) =>
+            Corpses.Find(c=>c.Row==row && c.Col==col && c.Life>0 && (id==0 || c.Id==id));
+
+        // Old tapes address a tile. Their UI can only act on its first body.
+        // New orders also bind the entity so a stale click cannot consume a neighbour.
+        public string RemainsObstacle(Corpse body,bool excise)
+        {
+            if (!Outside || !Live || body==null || !InBounds(body.Row,body.Col,Rows,Cols) ||
+                body.Life<=0 || !Corpses.Contains(body)) return "残骸已失效";
+            var cell=Cells[body.Row,body.Col];
+            if (cell.Prion) return "须先净化灰腐覆盖的残骸";
+            if (FieldRevision<4)
+            {
+                if (Remains(body.Row,body.Col)!=body) return "旧局须先处理同格第一具残骸";
+                if (excise && cell.OutpostUntil>Time) return "旧局须先拆除同格工坊";
+            }
+            if (excise) return Energy<ExciseCost ? "切除需要 18 能量" : "";
+            return Warehouse.Count+body.Mods.Count>WarehouseCap ? "仓库空间不足，请先装配零件" : "";
+        }
 
         public bool ExposedParts(Corpse body) =>
             FieldRevision>=3 && Outside && body!=null && body.Life>0 && !body.Trace && !body.Sample &&
@@ -133,13 +154,13 @@ namespace GeneGearSim.Canonical
             }
         }
 
-        public bool Salvage(int row,int col)
+        public bool Salvage(int row,int col,int id=0)
         {
             if (!Outside || !Live || !InBounds(row,col,Rows,Cols)) return false;
-            var c=Remains(row,col);
+            var c=Remains(row,col,id);
             if (c==null) return Reject("目标格没有可回收的残骸");
-            if (Cells[row,col].Prion) return Reject("灰腐覆盖，须先净化残骸");
-            if (Warehouse.Count+c.Mods.Count>WarehouseCap) return Reject("仓库空间不足，请先装配零件");
+            string reason=RemainsObstacle(c,false);
+            if (reason.Length>0) return Reject(reason);
             Salvage(c,false);
             LastError="";
             return true;

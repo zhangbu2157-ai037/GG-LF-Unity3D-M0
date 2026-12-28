@@ -52,6 +52,8 @@ if (argv[4]) {
 }
 for (const token of ["CHECK rail=True","HEADS count=7 mask=127","FIELD overlap=","CAMERA check=True"])
     assert.ok(rail.log.includes(token),token);
+for (const key of ["Touch pin,","Minimap moving","Minimap live","CORNER 1024x768","CORNER 1440x600","CORNER 1280x720"])
+    assert.ok(rail.log.split(/\r?\n/).some(line=>line.startsWith(key+" ") && line.endsWith("=True")),key);
 assert.ok((rail.log.match(/^RAIL ok=True /gm)??[]).length>=29,"Incomplete list interaction checks");
 assert.ok((rail.log.match(/^CORNER .*clear=True/gm)??[]).length>=3,"Missing corner samples");
 assert.match(space.log,/SPACE ok=True frames=\d+ pick=True closure=True/);
@@ -137,6 +139,7 @@ const content=[
             ["LossChoice","失守后在容量范围内选择可带回的物品。"],
             ["Contaminated","灰腐覆盖残骸时，回收和切除都需要先净化。"],
             ["Carrier","噬脑病毒取走一件零件。悬停查看击杀可入库的物品。"],
+            ["StackedRemains","两具残骸与工坊在同一格。切除其中一具会放弃该具的样本，另外两项目标保留。"],
             ["SealedShop","废齿保管局第三波。制备暂停，29 能量不足以解封。"],
             ["ReleasedShop","支付 30 能量后，温室从原工单进度继续制备。"],
             ["SealedHost","温室解除查封后，步兵仍被单独查封。"],
@@ -144,7 +147,7 @@ const content=[
     section("4","门网、投影和敌人","空间态下，同一节点的四条边可单独编号和调度。检查出口方向、负载、通行冷却与实际命中。",
         group(front,[["SideEditor","选择边线，给门分配独立编号。"],
             ["SideField","同一网络中既有活动门，也有静默门。"],
-            ["GateBlastWarning","空间型高压核心在门边蓄压。"],
+            ["GateBlastWarning","空间型高压核心在门边蓄压。出口的向下箭头标出预计爆区。"],
             ["GateBlastHit","爆炸时核对穿门后的实际落点。"],
             ["Tether","寄生腐藤与宿主保持连接时的牵引状态。"],
             ["Detached","拉离宿主后检查质量和连线。"]])),

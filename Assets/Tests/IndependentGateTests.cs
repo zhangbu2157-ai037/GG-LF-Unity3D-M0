@@ -305,7 +305,7 @@ namespace GeneGearTests
             s.SpawnQueue.Clear();
             Step();
             Assert.Greater(run.checkpointTick,0);
-            Assert.AreEqual(6,BitConverter.ToInt32(Convert.FromBase64String(run.checkpoint),0));
+            Assert.AreEqual(7,BitConverter.ToInt32(Convert.FromBase64String(run.checkpoint),0));
             Assert.IsTrue(run.Restore("chaos",true));
             s=run.Sim;
             var left=s.UnitAtCell(2,2);

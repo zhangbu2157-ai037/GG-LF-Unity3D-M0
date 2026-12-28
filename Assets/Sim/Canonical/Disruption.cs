@@ -159,6 +159,19 @@ namespace GeneGearSim.Canonical
             return false;
         }
 
+        // Resolve the current render path without applying or cancelling a grip.
+        // Older recordings store the source node but not its exact edge.
+        public bool ReadRemoteGrip(CanonicalEnemy e,out EdgePortal entrance,out EdgePortal exit)
+        {
+            entrance=exit=null;
+            if (e==null || !e.Alive || e.Captive==0 || e.GateShot==0 || e.Grip<=Time) return false;
+            var host=UnitById(e.Captive);
+            if (host==null || !host.Alive || !GripConnected(e,host,out var port)) return false;
+            entrance=port;
+            exit=Other(port);
+            return true;
+        }
+
         void InfectThroughGate(CanonicalEnemy e)
         {
             if (e.Captive!=0 || e.Grip+1>Time || Ports.Count<2) return;
@@ -171,7 +184,8 @@ namespace GeneGearSim.Canonical
                 {
                     e.GripEntrance=link; e.GripExit=Other(link); e.GripNumber=link.Number;
                 }
-                Cue(BattleCueType.Gate,link.Node.Id,e.TypeId,u.Row,u.Col,u.Id,fromEnemy:e);
+                Cue(BattleCueType.Gate,link.Node.Id,e.TypeId,u.Row,u.Col,u.Id,fromEnemy:e,
+                    aimRow:link.Row,aimCol:link.Col,exit:Other(link));
                 return;
             }
         }

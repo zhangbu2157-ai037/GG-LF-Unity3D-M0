@@ -78,10 +78,28 @@
 | 加 `-PlayMode` | 在 `Builds/CoreTest-*` 独立副本中运行 Unity 测试。遇到跳过、失败、空套件、漏测或组内用例数与[行为测试表](#unity-行为测试)不符会报错。检查 Test.xml 和 Test.log。 |
 | 加 `-FirstField` | 以 `field-1` 读档入口复现首轮候选版的 64 个组合、110 局战术和 449 局本体对局，逐份核对 8 张表。 |
 | 加 `-SecondField` | 以 `field-2` 读档入口复现 64 个组合、40 个独立种子、110 局战术与 449 局本体对局。按上一版的 11 份文件核对。 |
+| 加 `-ThirdField` | 沿用 1.1.4 的 `field-3` 规则，复核 64 个组合、40 个独立种子、110 局战术、449 局战役与探索和 500 局无尽的 15 份原始表 |
 | 加 `-EndlessSweep` | 仅追加四协议的 500 局无尽压力样本，每局做两次回放。检查结果、逐波、漏防和首次边射边推进事件。 |
-| 加 `-Full` | 含 `-FirstField`、`-SecondField` 和 `-EndlessSweep`，另跑旧版 60 局、实验室 21 局和 243 次复演、64 个开关组合、五组 101 波续局、40 个不重复种子的音画事件回放、110 局战术对照与 449 局本体对局。核对 [40 份表格的行数与 SHA-256](../Tools/Parity/Expected.json)和[实测报告](PLAYTEST.md)。 |
+| 加 `-Full` | 含 `-FirstField`、`-SecondField`、`-ThirdField` 和 `-EndlessSweep`，另跑旧版 60 局、实验室 21 局和 243 次复演、64 个开关组合、五组 101 波续局、40 个不重复种子的音画事件回放、110 局战术对照与 449 局本体对局。核对 [55 份表格的行数与 SHA-256](../Tools/Parity/Expected.json)和[实测报告](PLAYTEST.md)。 |
 
 `-Web -PlayMode -Full` 可同时使用。完整运行到最后应输出 `All selected checks passed.`。普通脚本不会刷新参考值。完整回归会在各组测试前和最后一次复核时比较源码、数据、测试工具和工程配置的摘要。若运行中输入改变，提示变化的文件，防止把不同构建的结果合为一次通过。[存档指令表](SAVES.md#存档指令表)列出 29 个指令编号和各自的参数。检查时按编号比对枚举声明与命令执行分支，避免旧录像被解释成另一种操作。若有预期内的平衡更改，先按种子、波次和命令找出首个分歧，复核战果与重放，再更新对应的参考值和文档。改动发布过的战斗规则时还要维护旧存档和回放版本。
+
+### 1.1.5 复核
+
+按[复核清单](ROADMAP-3D.md#23-本体复核与修正)逐项区分旧行为和当前修正。[装配预览](../Assets/Sim/Canonical/Fabrication.cs)只读计算临时邻接关系，[残骸操作](../Assets/Sim/Canonical/Exploration.cs)先验证编号和格子再扣费，[引力场](../Assets/Sim/Canonical/CanonicalSimulation.cs)合成后再衰减，[频域投影](../Assets/Sim/Canonical/FieldGeometry.cs)按目标的实际命中位置应用免疫。[双份存档](../Assets/Game/CampaignSave.cs)保护已结算的未来版本录像。[触屏](../Assets/Game/CampaignControls.cs)、[小地图](../Assets/Game/GameBootstrap.cs)、[竖向箭头](../Assets/View/SpatialEffects3D.cs)和[跨门连接](../Assets/View/FrontierEffects.cs)作为交互或画面修复共用，不改变历史伤害。
+
+在独立目录按组运行回归，再逐份校验内容指纹与行数。未将并行运行记作一次连续的 `-Full`。两轮 Play Mode（`CoreTest-fd878d8e` 与 `CoreTest-ae6c9e70`）均通过 16 组 670 项，比上版多 39 项。第二轮同时核对 Web 原始数据、两个守备者导入样本、卡牌图集和战地手册。
+
+| 规则 | 分组（与右列依次对应） | 复测目录（均在 Builds 下） | CSV 数 |
+| --- | --- | --- | ---: |
+| 旧战役 | 60 局 | `WaveRun-770ab86e` | 3 |
+| 三波实验室 | 21 局、243 次复演 | `SpatialRun-fd1aed15` | 3 |
+| `field-1` | 64 组开关、110 局战术、449 局战役与探索 | `LayerCheck-163ba43c`、`FrontierRun-b440a5dc`、`FrontierRun-741b51c2` | 8 |
+| `field-2` | 64 组开关、40 个独立种子、110 局战术、449 局战役与探索 | `LayerCheck-08f85379`、`FrontierRun-8b56fc1a`、`FrontierRun-b88ad581`、`FrontierRun-dc1e383b` | 11 |
+| `field-3` | 同上，另有 500 局无尽 | `LayerCheck-5cbce40f`、`FrontierRun-e2ad93ea`、`FrontierRun-9a069455`、`FrontierRun-4755bf20`、`FrontierRun-20c32060` | 15 |
+| `field-4` | 同上，使用新规则 | `LayerCheck-b280ce36`、`FrontierRun-210e0be2`、`FrontierRun-da4dfbbb`、`FrontierRun-6129cfd0`、`FrontierRun-ef3700e2` | 15 |
+
+19 组、55 份 CSV 都与参考值一致。另有 `CheckpointRun-2d73eff6` 核对[五组 101 波续局](SAVES.md#无尽压力)。[实测报告](PLAYTEST.md)按 449 局与 110 局两组结果重建，共 559 条记录、1,523 份常规逐波战报，其中 40 局基线重合。固定策略在这些种子下结果相同。残骸重叠、最后一件改造被吞、外推叠加和频域免疫由针对性用例单独验证。
 
 ### 1.1.4 整体回归
 
@@ -207,26 +225,28 @@
 
 ### Unity 行为测试
 
+1.1.5 的 `CoreTest-fd878d8e` 通过 **16 组、670 项**。下表按 1.1.5 的实际用例统计。新增 39 项，覆盖未知录像保护、残骸身份与重放、蓝图顺序、共生预估、锁定与继承、外推和频域判定、警示箭头与跨门寄生。
+
 1.1.4 的 `CoreTest-176ac68c` 和 `CoreTest-2e114a5a` 均通过 **16 组、631 项**，没有遗漏或跳过的用例。测试按实际执行的协议、模型和参数组合分别计数。点击测试组可查看复现条件与断言。增删用例后运行 `-PlayMode` 复核每组计数。[历次测试的变化](#历次测试的变化)保留各次运行目录。
 
 | 测试组 | 用例 | 对应说明与关键行为 |
 | --- | ---: | --- |
-| [CampaignSaveTests](../Assets/Tests/CampaignSaveTests.cs) | 34 | [首局与续局](SAVES.md)。模式分离、同一步指令、自动写盘失败、旧档迁移与损坏回退 |
+| [CampaignSaveTests](../Assets/Tests/CampaignSaveTests.cs) | 37 | [首局与续局](SAVES.md)。模式分离、同一步指令、自动写盘失败、旧档迁移、损坏回退与未知版本录像保护 |
 | [BattleRigTests](../Assets/Tests/BattleRigTests.cs) | 154 | [战场模型](MODELING-PIPELINE.md)。待机、移动、开火、受击、同时爆炸退场、血条、拾取、扩张和多头增减 |
 | [RadiationFieldTests](../Assets/Tests/RadiationFieldTests.cs) | 4 | [电磁波](MODELING-PIPELINE.md)。衰减随传播时长变化，先合成再平方，波结束后清场 |
 | [WaveReportTests](../Assets/Tests/WaveReportTests.cs) | 4 | [逐波复盘](WAVE-REVIEW.md)。只计实际损失、修复与漏防，重放不产生重复记录 |
 | [SpatialLabTests](../Assets/Tests/SpatialLabTests.cs) | 31 | [三波实验室](SPACE-LAB.md)。门牌可见性、编号、边线、供电、镜像同源击杀、质量偏移和中局回放 |
 | [GraftingTests](../Assets/Tests/GraftingTests.cs) | 42 | [四种嫁接](CAMPAIGN.md#嫁接)。按受体显示装配效果、标签限制、节点射程、护盾共享、破盾孢子、标记共生、根系电弧、本体生命和投影独立耐久比例、断电及重建计时 |
-| [ResearchTests](../Assets/Tests/ResearchTests.cs) | 68 | [研发与装配](CAMPAIGN.md#装配与量产)。蓝图成本、制备退款、过载、抗体、腐蚀与击杀来源、残骸、失败痕迹及在线残留 |
+| [ResearchTests](../Assets/Tests/ResearchTests.cs) | 82 | [研发与装配](CAMPAIGN.md#装配与量产)。蓝图成本、制备退款、过载、抗体、腐蚀与击杀来源、残骸、失败痕迹及在线残留 |
 | [MissionTests](../Assets/Tests/MissionTests.cs) | 16 | [九站探索](CAMPAIGN.md#探索残骸与样本)。预置硬件、撤离预测、产量上限、狙击射界与左右手性 |
 | [NetworkOrderTests](../Assets/Tests/NetworkOrderTests.cs) | 25 | [门网调度](CAMPAIGN.md#观测网络)。暂停内连续调节、即时通行、重部署、标签与曲率容量、低电量镜面预览、备战席上限及无尽读档 |
 | [GateEncounterTests](../Assets/Tests/GateEncounterTests.cs) | 36 | [空间变体](CAMPAIGN.md#空间型敌人如何使用门与投影)。起爆时机、出口、阻断、地形与手性边界、飞行、镜像起爆与重叠伤害、临时锻造、换位和裂解子体 |
-| [DisruptionTests](../Assets/Tests/DisruptionTests.cs) | 47 | [观测网络](CAMPAIGN.md#观测网络)。多入口、投影命中、变体干扰、调度限制、附着牵引、多格受击、酸液推进和密集时的目标选择 |
+| [DisruptionTests](../Assets/Tests/DisruptionTests.cs) | 56 | [观测网络](CAMPAIGN.md#观测网络)。多入口、投影命中、变体干扰、调度限制、附着牵引、多格受击、酸液推进和密集时的目标选择 |
 | [FrontierTests](../Assets/Tests/FrontierTests.cs) | 19 | [本体档案](SAVES.md)。一次性导入、研发存续、结算与撤离、奇点、敌人矩阵和只读回放 |
 | [FieldGuideTests](../Assets/Tests/FieldGuideTests.cs) | 26 | [战地手册](FIELD-GUIDE.md)。卡池、合法配装、关卡限制、实时数值、残血读数、叛变宿主和副官提示 |
-| [ProtocolInteractionTests](../Assets/Tests/ProtocolInteractionTests.cs) | 53 | [协议单位与战术](CAMPAIGN.md#协议单位与战术)。光能打击、目标形态、镜像去重、费用窗口、稳定性、回收、净化、隔离、接触、治疗、残骸继承与查封 |
+| [ProtocolInteractionTests](../Assets/Tests/ProtocolInteractionTests.cs) | 61 | [协议单位与战术](CAMPAIGN.md#协议单位与战术)。光能打击、目标形态、镜像去重、费用窗口、稳定性、回收、净化、隔离、接触、治疗、残骸继承与查封 |
 | [IndependentGateTests](../Assets/Tests/IndependentGateTests.cs) | 31 | [分边调度](CAMPAIGN.md#观测网络)。独立编号、冲突处理、失去空间态、跨门攻击与通行、在场与备战席快照、只读回放 |
-| [FrontierRigTests](../Assets/Tests/FrontierRigTests.cs) | 41 | [表现与画质](MODELING-PIPELINE.md)。建造、朝向、变体骨骼、多头射手双锁与增减、投影姿态、图标、亮度、阴影与音效 |
+| [FrontierRigTests](../Assets/Tests/FrontierRigTests.cs) | 46 | [表现与画质](MODELING-PIPELINE.md)。建造、朝向、变体骨骼、多头射手双锁与增减、投影姿态、图标、亮度、阴影与音效 |
 
 #### 历次测试的变化
 
@@ -275,10 +295,17 @@
 
 可按 [工程与验证](../README.md#工程与验证)中的 `Review.mjs` 命令将三波实验、切场、多头开火、双源叠波、本体战场和密集画面整理到同一份离线核对页。脚本核对四份测试工程中的 Assets 和 Packages 与当前工程逐文件相同，读取 Windows 日志、视频规格、三档人数和截图。打开输出目录里的 `index.html` 即可查看。完整保留旁边的 `media` 目录。测试期间的预设状态会在页面中说明。
 
+**1.1.5 交互与画面**　`RailQA-cb4ef875` 检查 1024×768、1440×600、1280×720 的列表与战场边角，均能点到预期位置。模拟触控覆盖点选、第二次点按只移动一次、暂停、回放、双指和滑动拾取。小地图核对旧战役、实验关和当前投影，关镜后不残留。七头开火掩码为 127，双源叠波 186 帧。多段录制沿用启动器入口。超过 40 秒后核对进程路径，仅等待该独立目录的录制程序，拒收读取错误或窗口尺寸不符的画面。
+
+`Frames.mjs` 对同批 156 帧的切场录像逐帧核对。遮罩内第 74–80 帧完全一致。第 41 帧平均通道差最大，为 4.495，第 40 帧大幅变化的像素比例最高，为 1.251%。`RailQA-03dd1d96` 核对同格残骸与门口预警，同机位旧参数、亮度 0、50、100 的平均明度为 64.718、58.063、74.570、90.570。默认档 P05 / P95 为 23 / 170，接近黑与白的比例为 0% 和 0.083%。`RailQA-1c1e6967` 的三波实验视频共 2,015 帧，拾取、投影、安全关闭与恢复通过，三波结束核心 40/40。
+
+**1.1.5 离线核对**　用上述三份实机记录、千敌场景 `Perf-6b24d041` 和解压测试 `PackageQA-01bb9ccd` 生成 `Review-5LCvgF`。四个测试工程分别核对 318 个输入。另解压到 `ReviewTest-bddfa1f9` 校验全部 41 个媒体文件和首页。Edge 在 1440、1024、390、320 像素窗口宽度下均无水平溢出。34 张对照图、4 段视频均能加载，左右切图、Esc 关闭和三波章节跳转通过。窄窗口仅验证离线网页。
+
 **1.1.4 离线核对**　输入依次是 `RailQA-3470d112`、`RailQA-5790afb9`、`RailQA-8aeca4ae`、`Perf-782486f5` 和 `PackageQA-35a163ab`。核对页按 M0–M5 分七节，包含 33 张可放大的截图、4 张视频封面和 4 段视频。其中三波实验室封面复用第二波的镜面截图，共 40 份媒体。验收压缩包与 Windows 游戏包分开。解压后，在本机浏览器以 1440、1024、390、320 像素宽检查导航和布局，测试左右方向键、Esc、三波定位及所有媒体读取。此项只测核对页面的显示，不代表游戏完成移动端适配。
 
 | 离线核对包 | 字节 | SHA-256 |
 | --- | ---: | --- |
+| `草坪碎片-3D本体-M0-M5-v1.1.5-实机验收.zip` | 64,588,508 | `f5edcdfe6020d51ebd136093c78a77537529a57c1eec44f0568eb6f2de4d3b6b` |
 | `草坪碎片-3D本体-M0-M5-v1.1.4-实机验收.zip` | 64,092,349 | `f0d591a09c96fe635b67757835ed3eed633aba6f9d60a101ff1abce70d035bf2` |
 
 先运行 `pwsh -File Tools/Interface/Check.ps1 -Transition -Heads -Field`，再运行 `pwsh -File Tools/Interface/Check.ps1 -Frontier`。两次各输出一个 RailQA 目录。用 `node Tools/Interface/Frames.mjs <切场目录> <本体目录>` 读取原始帧和同机位 PNG。多头检查逐个验证 7 个头的发射，电磁场检查同步和错相双源。Windows 验证还包含卡牌裁切、三种分辨率、鼠标划过和模拟触摸路径、摄像机缩放后拾取及扩图复位。1.1.2 的 `RailQA-a28c9353` 另以不录制方式通过 29 次卡栏检查，三个窗口尺寸下的边角均可拾取。
@@ -336,18 +363,23 @@
 
 `pwsh -File Tools/Launcher/Package.ps1` 将源文件、启动器和独立构建对应起来。发布目录中的上一版 Player 与启动器保留在新构建的 PreviousGame 和 PreviousLauncher.exe。从 1.1.2 开始，脚本还校验资源的 `.meta`、Packages 和导入前的 ProjectSettings 副本，后者单独存放在构建目录 `SourceSettings`。打包脚本校验全新解压目录的启动器和游戏文件，依次测试封面、点击、Enter、直启。每次由同一 Player 检查主相机、协议标志与 UI 就绪，记录亮度、版本与耗时。使用 `-gglf-check` 时不读写真正的守备者档案。不启用验收命令时玩家自行操作。
 
+**1.1.5 本体构建** `LaunchBuild-4163e1b6` 核对了 316 个 Assets 文件、2 个 Packages 文件和 25 个工程设置。将压缩包解到新建的中文路径 `PackageQA-01bb9ccd`，启动器与 173 个游戏文件逐个匹配。点击、Enter、直启各一次，分别用 4.04、4.46、4.38 秒从创建进程到就绪，均读出亮度 75 和 1.1.5。同期还在构建和回放，只验证入口与设置。
+
 **1.1.4 本体构建** `LaunchBuild-78db2175` 的 316 个 Assets 文件、2 个 Packages 文件和 25 个工程设置与本地工程相同。保留上一版启动器与游戏。全新中文路径 `PackageQA-35a163ab` 解压的启动器和 173 个游戏文件与构建输出逐项一致。点击、Enter 和直启从创建进程至就绪检测点分别为 3.22、2.91、2.94 秒，三次均读到亮度 75 和版本 1.1.4。同机另有无画面回放。每项一次，仅验证启动和设置读取。
 
 **1.1.3 本体构建** `LaunchBuild-f57d6438`、独立解压目录 `PackageQA-f54cefc9`。检查 302 个资源与源码文件、2 个依赖文件、25 个工程配置。启动器与 173 个游戏文件核验通过。点击、Enter、直启的 Player 到就绪检测点分别为 3.49、3.16、4.79 秒，都读到原有亮度 75。每项只测一次，期间有另一个测试版本在构建。此处只确认启动路径可用。另用 .NET 的 `PEReader` 逐项比较 1.1.2 和 1.1.3 中有方法体的项目程序集方法，核对声明类型、方法名、签名和中间语言指令。Sim 的 889 个与 Game 的 499 个方法均相同，View 的 268 个方法中只有 `BoardView3D.BattleCameraPose` 的指令改变。时间戳与构建标识会随打包变化。
 
 | Windows x64 程序包 | 字节 | SHA-256 |
 | --- | ---: | --- |
+| `草坪碎片-3D本体-M0-M5-v1.1.5-Windows-x64.zip` | 39,577,362 | `a0d0be3dd306385534e9733f7e467ba1eac102d8f4cb3e2be68dc16db0c0f0bf` |
 | `草坪碎片-3D本体-M0-M5-v1.1.4-Windows-x64.zip` | 39,575,602 | `5ed14c6523e05ca555c9373bc4e49e9e4127bcce10cab0088e9871534bc10805` |
 | `草坪碎片-3D本体-M0-M5-v1.1.3-Windows-x64.zip` | 39,555,487 | `30e81c30889f6549962fb01229a99db0e332994bbad966d94af204dd2b478636` |
 
 1.1.2 本体构建 `LaunchBuild-1c7f60e6`、新解压目录 `PackageQA-8b8ffc58`。核对 302 个 Assets 输入文件、2 个 Packages 文件和 25 个工程设置文件，启动器与 173 个游戏文件一一吻合。点击、Enter、直启分别为 4.13、2.92、4.97 秒，三次亮度均为 75。记录期间同机有回放与构建任务，每项一次，仅作入口及就绪检查。`草坪碎片-3D本体-M0-M5-v1.1.2-Windows-x64.zip` 共 39,555,475 字节，SHA-256 为 `28bdc02194e42b3a8ea7a139898ab7f93cc75a4191d09af4aa4697e49ccf0452`。
 
 1.1.1 本体构建 `LaunchBuild-74d57b2d`、新解压目录 `PackageQA-e032f803`。启动器和 173 个游戏文件与构建一致。点击、Enter 与直启的 Player 到就绪检测点分别为 3.77、3.22 和 3.01 秒，均读取本机亮度 75。每项只测一次。`草坪碎片-3D本体-M0-M5-v1.1.1-Windows-x64.zip` 共 39,553,017 字节，SHA-256 为 `827a3827e4300d2222d540249c89474d66e7100df314fb6a9c1cff0bc3506ce8`。重新打包的时间戳可能不同，请以当次脚本输出为准。
+
+1.1.5 的 `RailQA-f240dfaa` 通过三次启动。共生首局在第 1,253 步、第 2 波保存 21 条命令。第二次启动核对状态后续至第 12,151 步，以 251 条命令守住六波，核心 220。第三次启动进入 5×7 无尽，首局回放至第 12,151 步后胜场仍为 1。另见[旧版及同版跨进程的 36 份进度](SAVES.md#windows-升级)。
 
 `pwsh -File Tools/Interface/Check.ps1 -Journey` 将同一启动器复制到带有验证程序的独立测试目录，使用三次启动专用的临时档案。`RailQA-25118403`、1.1.2 的 `RailQA-6a688f40` 和调整生命比例前 1.1.4 的 `RailQA-e12d1456` 得到相同结果。第一次从共生首局进入第 2 波，在第 1,253 步、场上仍有敌人时暂停保存并退出。第二次核对实体、资源、两路随机状态和步数后继续，累计 258 条指令，在第 12,271 步胜利，守住 6 波，核心 220。第三次进入 5×7 的无尽模式，方舟首局仍然可用。完整重放共生首局，与结算状态、逐波战报吻合，胜场保持 1。为缩短检查时间，普通命令按每帧最多 24 步推进，全程没有改动敌我属性。此处使用默认备战时长，与批量测试的提前开波不同。
 

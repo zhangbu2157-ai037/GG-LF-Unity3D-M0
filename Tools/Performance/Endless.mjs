@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fieldId,secondId } from '../Parity/Versions.mjs';
+import { fieldId,secondId,thirdId } from '../Parity/Versions.mjs';
 
 const folders=process.argv.slice(2);
 assert.ok(folders.length,'Pass a completed Measure.ps1 -Endless run');
@@ -15,7 +15,7 @@ for (const folder of folders) {
     const rounds=+log.match(/^ENDLESS engine=.* rounds=(\d+) tier=1/m)?.[1];
     const final=log.match(/^ENDLESS ok=True frames=(\d+) seconds=([\d.]+) rules=(\S+)/m);
     assert.ok(rounds>=1 && rounds<=20 && final,'Incomplete Windows log');
-    assert.ok([fieldId,secondId].includes(final[3]),'Unrecognized battle rules');
+    assert.ok([fieldId,secondId,thirdId].includes(final[3]),'Unrecognized battle rules');
     const groups=Array.from({length:rounds},()=>({frames:[],memory:[],boundaries:[]}));
     function load(name,header,key) {
         const lines=text(name).split(/\r?\n/);

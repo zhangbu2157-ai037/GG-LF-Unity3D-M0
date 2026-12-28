@@ -31,9 +31,10 @@ namespace GeneGearSim.Canonical
         public const string Rules = "2-" + DataHash;
         public const string FirstFieldRules = "field-1-" + DataHash;
         public const string SecondFieldRules = "field-2-" + DataHash;
-        public const string FrontierRules = "field-3-" + DataHash;
+        public const string ThirdFieldRules = "field-3-" + DataHash;
+        public const string FrontierRules = "field-4-" + DataHash;
         public Deployment deployment;
-        internal static int FieldRevision(string id) => id==FrontierRules ? 3 :
+        internal static int FieldRevision(string id) => id==FrontierRules ? 4 : id==ThirdFieldRules ? 3 :
             id==SecondFieldRules ? 2 : id==FirstFieldRules ? 1 : 0;
         public bool Modern => FieldRevision(rules)!=0;
         public bool Outside => Modern && deployment!=null && deployment.Outside;
@@ -180,8 +181,8 @@ namespace GeneGearSim.Canonical
                 case Action.Fabricate: return Modern && Sim.Produce(c.id,c.card);
                 case Action.FabricateBlueprint: return Modern && Sim.ProduceFromBlueprint(c.id,c.card);
                 case Action.CancelJob: return Modern && Sim.CancelJob(c.id,c.col);
-                case Action.Excise: return Outside && Sim.TryExciseCorpseAt(c.row,c.col);
-                case Action.Salvage: return Outside && Sim.Salvage(c.row,c.col);
+                case Action.Excise: return Outside && Sim.TryExciseCorpseAt(c.row,c.col,Sim.FieldRevision>=4 ? c.id : 0);
+                case Action.Salvage: return Outside && Sim.Salvage(c.row,c.col,Sim.FieldRevision>=4 ? c.id : 0);
                 case Action.AdvanceBlight: return Outside && Sim.AdvanceBlight(c.id,true);
                 case Action.CancelAdvance: return Outside && Sim.AdvanceBlight(c.id,false);
                 case Action.LinkGate: return Modern && Sim.LinkGate(c.id,c.row,c.col);

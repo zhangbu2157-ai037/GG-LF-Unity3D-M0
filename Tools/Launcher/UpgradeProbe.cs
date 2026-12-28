@@ -114,9 +114,10 @@ public sealed partial class GameBootstrap
             "four openings "+field.LastError);
         if (slot==2) Demand(tape.Issue(CampaignRun.Action.Recall,4,1),"bench a node");
         while (tape.checkpointTick==0 && tape.Active && tape.ticks<4000) tape.Step();
-        // Slots 1/2 store the edges in a checkpoint. Slot 3 opens them after a v5 checkpoint.
+        // Slots 1/2 store the edges in a checkpoint. Slot 3 opens them after the snapshot.
+        int schema=field.FieldRevision>=4 ? 7 : slot==3 ? 5 : 6;
         Demand(tape.Active && tape.checkpointTick>0 &&
-            BitConverter.ToInt32(Convert.FromBase64String(tape.checkpoint),0)==(slot==3 ? 5 : 6),
+            BitConverter.ToInt32(Convert.FromBase64String(tape.checkpoint),0)==schema,
             "edge snapshot version");
         Demand(field.OpenGates==(slot==1 ? 2 : slot==2 ? 0 : 4),"open endpoints");
         CheckSlot(slot,mode,tape);

@@ -100,6 +100,99 @@ namespace GeneGearTests
             Assert.Less(job.Remaining,remaining);
         }
 
+        [TestCase(Order.Salvage)]
+        [TestCase(Order.Excise)]
+        public void StackedBodiesUseIdentityAndNeverDismantleTheWorkshop(Order order)
+        {
+            Start();
+            Put("ark_oil",0,0);
+            var first=Put("ark_infantry",1,4);
+            Fit(first,"nerve");
+            first.Hp=0;
+            Step();
+            var older=s.Remains(1,4);
+            var second=Put("ark_infantry",1,4);
+            second.Hp=0;
+            Step();
+            var target=s.Corpses.Last();
+            Assert.AreNotSame(older,target);
+            Assert.AreEqual(2,s.Corpses.Count);
+            s.Cells[1,4].OutpostUntil=s.Time+15;
+            double balance=s.Energy;
+            int n=run.commands.Count;
+            Assert.IsFalse(run.Issue(order,1,3,target.Id));
+            Assert.IsTrue(run.Issue(order,1,4,target.Id),s.LastError);
+            Assert.IsFalse(run.Issue(order,1,4,target.Id));
+            Assert.AreEqual(n+1,run.commands.Count);
+            Assert.AreEqual(target.Id,run.commands.Last().id);
+            Assert.AreEqual(balance-(order==Order.Excise ? 18 : 0),s.Energy);
+            Assert.AreSame(older,s.Corpses.Single());
+            Assert.AreEqual("nerve",older.Mods.Single());
+            Assert.Greater(s.Cells[1,4].OutpostUntil,s.Time);
+            Assert.AreEqual(order==Order.Excise ? 1 : 0,s.Cargo.excised);
+            Assert.AreEqual(order==Order.Salvage ? 1 : 0,s.Cargo.recovered);
+            Assert.IsTrue(run.Issue(Order.Excise,1,4));
+            Assert.AreSame(older,s.Corpses.Single());
+            Assert.AreEqual(0,s.Cells[1,4].OutpostUntil);
+        }
+
+        [TestCase(CampaignRun.FrontierRules,Order.Excise)]
+        [TestCase(CampaignRun.FrontierRules,Order.Salvage)]
+        [TestCase(CampaignRun.ThirdFieldRules,Order.Excise)]
+        [TestCase(CampaignRun.ThirdFieldRules,Order.Salvage)]
+        public void ReplayKeepsTargetedRemainsAndLegacyTileOrders(string rules,Order order)
+        {
+            var plan=new Deployment {site=0,serial=1,traceCard="sprout",traceHand=-1,traceParts="1G 0M"};
+            var b=CampaignRun.Start("chaos",false,42,plan);
+            b.rules=rules;
+            Assert.IsTrue(b.Restore("chaos",false));
+            var trace=b.Sim.Corpses.Single();
+            Assert.IsTrue(b.Issue(Order.Deploy,1,0,card:"sym_amp"),b.Sim.LastError);
+            Assert.IsTrue(b.Issue(Order.Deploy,trace.Row,trace.Col,card:"purge_spore"),b.Sim.LastError);
+            int id=rules==CampaignRun.FrontierRules ? trace.Id : 0;
+            Assert.IsTrue(b.Issue(order,trace.Row,trace.Col,id),b.Sim.LastError);
+            double balance=b.Sim.Energy;
+            Assert.IsTrue(b.Restore("chaos",false));
+            Assert.AreEqual(balance,b.Sim.Energy);
+            Assert.IsEmpty(b.Sim.Corpses);
+            var replay=b.Watch("chaos",false);
+            Assert.IsTrue(replay.Done && !replay.Diverged);
+            Assert.AreEqual(balance,replay.Battle.Sim.Energy);
+            Assert.IsEmpty(replay.Battle.Sim.Corpses);
+        }
+
+        [Test]
+        public void BodyPreviewMatchesCapacityAndOldCellPriority()
+        {
+            var body=Contaminated(CampaignRun.ThirdFieldRules);
+            Put("purge_spore",1,4);
+            var other=new Corpse { Id=9001,Row=1,Col=4,Life=10 };
+            s.Corpses.Add(other);
+            s.Cells[1,4].OutpostUntil=s.Time+15;
+            StringAssert.Contains("工坊",s.RemainsObstacle(body,true));
+            StringAssert.Contains("第一具",s.RemainsObstacle(other,false));
+            while (s.Warehouse.Count<s.WarehouseCap-1) s.Warehouse.Add("root_lock");
+            StringAssert.Contains("仓库",s.RemainsObstacle(body,false));
+            Assert.IsFalse(run.Issue(Order.Salvage,1,4));
+            Assert.AreEqual(2,body.Mods.Count);
+            s.Warehouse.RemoveAt(0);
+            Assert.IsEmpty(s.RemainsObstacle(body,false));
+            Assert.IsTrue(run.Issue(Order.Salvage,1,4));
+            Assert.AreSame(other,s.Corpses.Single());
+        }
+
+        [Test]
+        public void AssemblyOrderWarnsBeforeAnIntermediateOverload()
+        {
+            var b=new Blueprint {card="sprout",structure="frame_g"};
+            b.parts.AddRange(new[]{"nerve","coolant","root_lock"});
+            Assert.IsTrue(b.Valid());
+            Assert.AreEqual(45,Workshop.Stability(2,1));
+            StringAssert.Contains("第 2 件后基础稳定 30",b.OrderWarning());
+            b.parts.Reverse(1,2);
+            Assert.IsEmpty(b.OrderWarning());
+        }
+
         Corpse Contaminated(string rules)
         {
             Start(rules,true);

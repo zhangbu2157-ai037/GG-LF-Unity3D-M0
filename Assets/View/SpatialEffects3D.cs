@@ -163,7 +163,10 @@ namespace GeneGearView
 
         void Chevron(Vector3 tip,Vector3 direction,float length,float width,Color tint)
         {
-            var wing = Vector3.Cross(direction,Vector3.up)*(.68f*length);
+            // An overhead alert points straight down. Its two wings have to
+            // spread across the camera instead of collapsing onto the stem.
+            var side = Vector3.Cross(direction,Vector3.up);
+            var wing = (side.sqrMagnitude<1e-6f ? right : side)*(.68f*length);
             Line(tip,tip-direction*length+wing,width,tint);
             Line(tip,tip-direction*length-wing,width,tint);
         }

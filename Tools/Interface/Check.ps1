@@ -9,6 +9,7 @@ if ($RecordSpace) { $Space = $true }
 if ([int]$Space.IsPresent + [int]$Frontier.IsPresent + [int]$Journey.IsPresent + [int]($Preview -or $Transition -or $Heads -or $Field) -gt 1) {
     throw 'Choose one of -Space, -Frontier, -Journey or the ordinary rail/film checks.'
 }
+$capture = $Preview -or $Transition -or $Heads -or $Field
 if (!$Space -and !$Frontier -and !(Test-Path -LiteralPath $launcher)) { throw 'Build the Windows launcher first.' }
 if (!$Unity) {
     $version = ((Get-Content "$project/ProjectSettings/ProjectVersion.txt" -First 1) -split ' ')[1]
@@ -100,11 +101,25 @@ if ($Preview) {
     [void](New-Item -ItemType File -Path "$game/Preview.flag")
 }
 Copy-Item -LiteralPath $launcher -Destination "$stage/Output/ReviewLauncher.exe"
+$timer = [Diagnostics.Stopwatch]::StartNew()
 $job = Start-Process -WindowStyle Hidden -PassThru -FilePath "$stage/Output/ReviewLauncher.exe" -WorkingDirectory $stage -ArgumentList '--check'
-if (!$job.WaitForExit(120000) -or $job.ExitCode) { throw "UI check failed. Check $stage/Verify.log" }
+if (!$job.WaitForExit(65000)) { throw "Launcher stalled. Check $stage/Verify.log" }
+if ($job.ExitCode) {
+    # Only the 40 s startup timeout may hand off to a still-running capture.
+    # A failed launch, another player's window or a failed probe must not pass.
+    $playerPath = (Get-Item -LiteralPath "$game/LawnFragments.exe").FullName
+    $player = Get-Process -Name LawnFragments -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $playerPath }
+    if (!$capture -or $timer.ElapsedMilliseconds -lt 40000 -or @($player).Count -ne 1) {
+        throw "UI check failed with exit code $($job.ExitCode). Check $stage/Verify.log"
+    }
+    if (!$player.WaitForExit(300000) -or $player.ExitCode) { throw "Capture failed. Check $stage/Verify.log" }
+}
 $check = Select-String -Path "$stage/Verify.log" -Pattern '^CHECK rail=True'
 if (!$check) { throw "Missing UI result in $stage/Verify.log" }
 if (Select-String -Path "$stage/Verify.log" -Pattern 'Exception|ReadPixels was|RAIL ok=False') { throw 'Invalid frame or input' }
+foreach ($key in 'Touch pin','Minimap moving','Minimap live') {
+    if (!(Select-String -Path "$stage/Verify.log" -Pattern "^$key.*=True")) { throw "Missing input or minimap result: $key" }
+}
 foreach ($size in '1024x768','1440x600','1280x720') {
     if (!(Select-String -Path "$stage/Verify.log" -Pattern "^CORNER $size .*clear=True")) { throw "Missing resize check for $size" }
 }

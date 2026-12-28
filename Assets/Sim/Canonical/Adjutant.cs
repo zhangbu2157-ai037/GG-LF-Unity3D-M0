@@ -47,13 +47,16 @@ namespace GeneGearSim.Canonical
             foreach(var e in s.Enemies)
             {
                 if (!e.Alive || e.EatLeft<=0 || e.EatTarget==null || !e.EatTarget.Alive) continue;
+                if (s.FieldRevision>=4 && s.EatCancelled(e)) continue;
                 if (active==null || e.EatLeft<active.EatLeft) active=e;
             }
             if (active!=null)
             {
                 var u=active.EatTarget;
-                string risk=u.Fused || !u.Parts.Exists(Workshop.BasicPart) ? "" : "，可能继承零件";
-                return $"第 {u.Row+1} 行的{u.Def.Name}被锁定，距吞食 {active.EatLeft:0.0} 秒"+risk;
+                string risk=s.FieldRevision>=4 ? BiteRisk(active,u) :
+                    u.Fused || !u.Parts.Exists(Workshop.BasicPart) ? "" : "，可能继承零件";
+                string timer=s.FieldRevision>=4 && active.StunTimer>0 ? "吞食暂停，剩余" : "距吞食 ";
+                return $"第 {u.Row+1} 行的{u.Def.Name}被锁定，{timer}{active.EatLeft:0.0} 秒"+risk;
             }
             if (s.PrionTimer<=1.5 && s.ForecastSpread(out int r,out int c))
             {
@@ -75,6 +78,21 @@ namespace GeneGearSim.Canonical
                 if (s.ExposedParts(body))
                     return $"{body.Row+1} 行 {body.Col+1} 列有灰腐残骸。先净化，再回收，防止噬脑病毒继承零件。";
             return "";
+        }
+
+        // Do not draw the random parts or spend protection when reading the warning.
+        static string BiteRisk(CanonicalEnemy enemy,CanonicalUnit host)
+        {
+            if (host.RewindCharm && !host.RewindCharmSpent) return "，回溯护符可挡下本次吞食";
+            if (CanonicalSimulation.PlateStopsBite(enemy,host)) return "，隔离装甲可挡下本次吞食";
+            string plate=host.Shield>0 ? "，本次可穿透隔离装甲" : "";
+            if (host.Fused) return plate+"，融合件不可继承";
+            int room=enemy.ForgeCapacity-enemy.Inherited.Count;
+            int eligible=0;
+            foreach(string item in host.Parts)
+                if (CanonicalSimulation.CanInheritPart(enemy,item)) eligible++;
+            if (room<=0 || eligible==0) return plate;
+            return plate+"，可能继承 "+Math.Min(room,eligible)+" 件基础件";
         }
 
         static string Opening(CanonicalSimulation s)

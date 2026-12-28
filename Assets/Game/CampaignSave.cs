@@ -160,6 +160,7 @@ public sealed class CampaignSave
                     data.utc > 0 && data.utc <= DateTime.MaxValue.Ticks)
                 {
                     if (Incompatible(data.runJson)) Block("对局规则版本不兼容，已禁止覆盖。");
+                    else if (NewerRecording(data.lastReplay)) Block("结算录像使用不兼容的规则，已禁止覆盖。");
                     else if (ValidHistory(data.history) && ValidLedger(data)) return data;
                 }
             }
@@ -233,6 +234,14 @@ public sealed class CampaignSave
         if (string.IsNullOrEmpty(json)) return false;
         var info = JsonUtility.FromJson<VersionInfo>(json);
         return info != null && info.version > 0 && !CampaignRun.Compatible(info.version,info.rules,mode == LabMode);
+    }
+
+    bool NewerRecording(string json)
+    {
+        // An optional damaged recording must not throw away a usable current
+        // run. A known incompatible version, however, protects both banks.
+        try { return Incompatible(json); }
+        catch (ArgumentException) { return false; }
     }
 
     static bool ValidHistory(Result[] history)

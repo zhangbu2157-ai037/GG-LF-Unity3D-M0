@@ -9,13 +9,15 @@ internal static class SampleRules
     internal const string Version=CampaignRun.FirstFieldRules;
 #elif GG_SECOND_FIELD
     internal const string Version=CampaignRun.SecondFieldRules;
+#elif GG_THIRD_FIELD
+    internal const string Version=CampaignRun.ThirdFieldRules;
 #else
     internal const string Version=CampaignRun.FrontierRules;
 #endif
     internal static CampaignRun Start(string faction,bool endless,uint seed,Deployment plan)
     {
         var battle=CampaignRun.Start(faction,endless,seed,plan);
-#if GG_FIRST_FIELD || GG_SECOND_FIELD
+#if GG_FIRST_FIELD || GG_SECOND_FIELD || GG_THIRD_FIELD
         battle.rules=Version;
         if (!battle.Restore(faction,endless) || battle.Sim.FieldRules!=Version)
             throw new InvalidOperationException("Could not restore "+Version);

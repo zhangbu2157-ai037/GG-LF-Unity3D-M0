@@ -1,7 +1,7 @@
 [CmdletBinding()]
-param([string]$Unity, [ValidateRange(-1,63)][int]$Mask=-1,[switch]$FirstField,[switch]$SecondField)
+param([string]$Unity, [ValidateRange(-1,63)][int]$Mask=-1,[switch]$FirstField,[switch]$SecondField,[switch]$ThirdField)
 $ErrorActionPreference = 'Stop'
-if ($FirstField -and $SecondField) { throw 'Choose one replay version.' }
+if (([int]$FirstField.IsPresent+[int]$SecondField.IsPresent+[int]$ThirdField.IsPresent) -gt 1) { throw 'Choose one replay version.' }
 $project = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $version = ((Get-Content "$project/ProjectSettings/ProjectVersion.txt" -First 1) -split ' ')[1]
 if (!$Unity) { $Unity = "$env:ProgramFiles/Unity/Hub/Editor/$version/Editor/Unity.exe" }
@@ -14,6 +14,7 @@ Write-Output $stage
 $defines='/define:GG_LAYER_TESTS'
 if ($FirstField) { $defines+=',GG_FIRST_FIELD' }
 if ($SecondField) { $defines+=',GG_SECOND_FIELD' }
+if ($ThirdField) { $defines+=',GG_THIRD_FIELD' }
 & "$mono/bin/mono.exe" "$mono/lib/mono/4.5/csc.exe" /nologo /optimize+ $defines "/out:$stage/Layers.exe" $files "$PSScriptRoot/Layers.cs" "$PSScriptRoot/SampleRules.cs"
 if ($LASTEXITCODE) { throw 'Layer probe compilation failed' }
 & "$mono/bin/mono.exe" "$stage/Layers.exe" "$stage/Layers.csv" $Mask

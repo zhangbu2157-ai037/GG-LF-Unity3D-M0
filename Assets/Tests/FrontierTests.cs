@@ -263,7 +263,7 @@ namespace GeneGearTests
         [Test]
         public void TwinAndOneWayGatesKeepTheirOriginalSaveRules()
         {
-            string[] versions={CampaignRun.FirstFieldRules,CampaignRun.SecondFieldRules,CampaignRun.FrontierRules};
+            string[] versions={CampaignRun.FirstFieldRules,CampaignRun.SecondFieldRules,CampaignRun.ThirdFieldRules,CampaignRun.FrontierRules};
             for(int i=0;i<versions.Length;i++)
             {
                 bool old=i==0;
@@ -284,9 +284,9 @@ namespace GeneGearTests
                 b.Sim.SpawnQueue.Clear();
                 b.Step();
                 Assert.Greater(b.checkpointTick,0);
-                Assert.AreEqual(3+i,BitConverter.ToInt32(Convert.FromBase64String(b.checkpoint),0));
+                Assert.AreEqual(i==3 ? 7 : 3+i,BitConverter.ToInt32(Convert.FromBase64String(b.checkpoint),0));
                 var mode=CampaignSave.Mode("chaos",true);
-                int profile=i+1;
+                int profile=i%CampaignSave.ProfileCount+1;
                 Assert.IsTrue(new CampaignSave(root,profile,mode).Save(b));
                 var next=new CampaignSave(root,profile,mode);
                 Assert.IsTrue(next.TryResume(out var read,out _));

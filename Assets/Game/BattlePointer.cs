@@ -70,8 +70,7 @@ public sealed partial class GameBootstrap
         bool hold=!consume && (mousePending || Input.GetMouseButton(0) || fingers>0);
         board.UpdateView(Time.unscaledDeltaTime,hold);
         if (!consume && (hold || !board.MovingCamera)) return false;
-        finger=-1;
-        tapPending=false;
+        CancelTouch();
         mouseFrame=-2;
         CancelDrag();
         return true;

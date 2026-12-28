@@ -176,6 +176,188 @@ namespace GeneGearTests
             Assert.IsFalse(u.Overloaded);
         }
 
+        [TestCase(CampaignRun.FirstFieldRules,false,30)]
+        [TestCase(CampaignRun.SecondFieldRules,true,31)]
+        [TestCase(CampaignRun.ThirdFieldRules,false,31)]
+        [TestCase(CampaignRun.FrontierRules,false,31)]
+        [TestCase(CampaignRun.FrontierRules,true,31)]
+        public void EquipmentForecastUsesTheShootersLevelAtAssembly(string rules,bool shooterFirst,int expected)
+        {
+            foreach(string item in new[]{Workshop.GeneTag,"spore_link"})
+            {
+                var run=PartBattle(rules); var s=run.Sim;
+                var sprout=shooterFirst ? PartHost(s,"sprout",2,0) : null;
+                var host=PartHost(s,"ark_infantry",2,1);
+                if (!shooterFirst) sprout=PartHost(s,"sprout",2,0);
+                s.Warehouse.Add("rootdrill");
+                Assert.IsTrue(run.Issue(Order.Equip,2,1,card:"rootdrill"));
+                Assert.AreEqual(0,sprout.SynergyLevel);
+                Assert.AreEqual(90,host.Stability);
+                s.Warehouse.Add(item);
+                var inventory=s.Warehouse.ToArray();
+                uint rng=s.RngState, mote=s.MoteRngState;
+                var plan=s.Forecast(host,item);
+                Assert.IsTrue(plan.Allowed,plan.Obstacle);
+                Assert.AreEqual(expected,plan.Stability);
+                Assert.AreEqual(expected<=30,plan.Overload);
+                Assert.AreEqual(0,sprout.SynergyLevel);
+                Assert.AreEqual(90,host.Stability);
+                Assert.IsFalse(host.Overloaded);
+                Assert.AreEqual(0,s.StatOverloads);
+                Assert.AreEqual(1,run.commands.Count);
+                Assert.AreEqual(rng,s.RngState);
+                Assert.AreEqual(mote,s.MoteRngState);
+                CollectionAssert.AreEqual(inventory,s.Warehouse);
+                Assert.IsTrue(run.Issue(Order.Equip,2,1,card:item));
+                Assert.AreEqual(1,sprout.SynergyLevel);
+                Assert.AreEqual(plan.Stability,host.Stability);
+                Assert.AreEqual(plan.Overload,host.Overloaded);
+
+                var removal=s.Forecast(host,item,true);
+                Assert.IsTrue(removal.Allowed,removal.Obstacle);
+                Assert.AreEqual(1,sprout.SynergyLevel);
+                Assert.AreEqual(expected==30 ? 91 : 90,removal.Stability);
+                Assert.IsTrue(run.Issue(Order.Unequip,2,1,card:item));
+                Assert.AreEqual(removal.Stability,host.Stability);
+                Assert.AreEqual(removal.Overload,host.Overloaded);
+            }
+        }
+
+        [Test]
+        public void SameLineageTagDoesNotDoubleANativePlantsStabilityBonus()
+        {
+            var s=Field(endless:true).Sim;
+            var host=PartHost(s,"multi_shooter",2,1);
+            PartHost(s,"sprout",2,0);
+            s.Warehouse.Add(Workshop.GeneTag);
+            var plan=s.Forecast(host,Workshop.GeneTag);
+            Assert.AreEqual(91,plan.Stability);
+            Assert.IsTrue(s.TryEquip(Workshop.GeneTag,2,1));
+            Assert.AreEqual(plan.Stability,host.Stability);
+        }
+
+        [Test]
+        public void RemovingALinkKeepsTheShootersCappedContributionWhenOtherLinksRemain()
+        {
+            var s=Field(endless:true).Sim;
+            var host=PartHost(s,"ark_infantry",2,1);
+            var sprout=PartHost(s,"sprout",2,2);
+            for (int row=1;row<=3;row++) PartHost(s,"multi_shooter",row,3);
+            PartHost(s,"multi_shooter",1,2);
+            host.SymbiosisUntil=s.Time+8;
+            s.Warehouse.AddRange(new[]{"rootdrill","spore_link"});
+            Assert.IsTrue(s.TryEquip("rootdrill",2,1));
+            Assert.IsTrue(s.TryEquip("spore_link",2,1));
+            Assert.AreEqual(5,sprout.SynergyLevel);
+            var plan=s.Forecast(host,"spore_link",true);
+            Assert.AreEqual(94,plan.Stability);
+            Assert.IsTrue(s.Unequip("spore_link",2,1));
+            Assert.AreEqual(5,sprout.SynergyLevel);
+            Assert.AreEqual(plan.Stability,host.Stability);
+        }
+
+        [Test]
+        public void NeutralForecastDoesNotClaimEitherAntibodyEvenAfterDoubleUnlock()
+        {
+            var r=Field(true,locks:new[]{"ark_infantry-","ark_infantry+"});
+            var u=Shooter(r);
+            Equip(r,"rootdrill");
+            r.Sim.Warehouse.Add("nerve");
+            var neutral=r.Sim.Forecast(u,"nerve");
+            Assert.AreEqual(0,neutral.Hand);
+            Assert.AreEqual(0,neutral.Antibody);
+            StringAssert.Contains("中性 不转化",neutral.Text);
+            Assert.IsTrue(r.Issue(Order.Equip,0,1,card:"nerve"));
+            Assert.IsFalse(r.Issue(Order.AdvanceBlight,id:u.Id));
+            var active=r.Sim.Forecast(u,"nerve",true);
+            Assert.AreEqual(1,active.Hand);
+            Assert.AreEqual(2,active.Antibody);
+            StringAssert.Contains("双锁",active.Text);
+        }
+
+        [TestCase(CampaignRun.ThirdFieldRules,false)]
+        [TestCase(CampaignRun.FrontierRules,true)]
+        public void ALastPartStolenByAVirusLeavesARecordButNoSecondPhysicalPart(string rules,bool keepsTrace)
+        {
+            var ledger=Developed(); var plan=ledger.Prepare(0);
+            var run=CampaignRun.Start("chaos",false,42,plan);
+            run.rules=rules;
+            Assert.IsTrue(run.Restore("chaos",false));
+            var s=run.Sim;
+            s.Warehouse.Clear();
+            var gun=Shooter(run);
+            Equip(run,"rootdrill");
+            gun.Hp=3; gun.Cooldown=20;
+            var virus=s.SpawnEnemyAt("biter",0,1.15,500);
+            virus.EatTarget=gun; virus.EatLeft=.01;
+            s.Core=0;
+            run.Step();
+            Assert.AreEqual(SimPhase.Lost,s.Phase);
+            Assert.AreEqual(1,s.StatInherited);
+            CollectionAssert.AreEqual(new[]{"rootdrill"},virus.Inherited);
+            Assert.IsEmpty(s.Remains(0,1).Mods);
+            Assert.IsEmpty(s.Warehouse);
+            Assert.IsTrue(ledger.Settle(plan,s.Cargo,Extraction.Retreat,false,true,s.PrionTotal,
+                s.TraceCard,s.TraceParts,s.TraceHand));
+            Assert.AreEqual(keepsTrace ? 1 : 0,ledger.sites[0].Marks);
+            var next=CampaignRun.Start("chaos",false,43,ledger.Prepare(0)).Sim;
+            Assert.AreEqual(keepsTrace ? 1 : 0,next.Corpses.Count);
+            if (!keepsTrace) return;
+            var mark=next.Corpses.Single();
+            Assert.IsTrue(mark.Trace);
+            Assert.AreEqual("ark_infantry",mark.Card);
+            Assert.AreEqual(1,mark.Hand);
+            Assert.AreEqual("0G 1M",ledger.sites[0].traceParts);
+            Assert.IsEmpty(mark.Mods);
+        }
+
+        [TestCase("full")]
+        [TestCase("duplicate")]
+        [TestCase("armored")]
+        [TestCase("charm")]
+        public void BiteWarningsRespectProtectionAndCapacityWithoutSpendingThem(string scenario)
+        {
+            var r=Field(true); var s=r.Sim;
+            var gun=Shooter(r);
+            Equip(r,scenario=="armored" ? "quarantine" : "rootdrill");
+            gun.Hp=3;
+            var virus=s.SpawnEnemyAt("biter",0,1.15,500);
+            virus.EatTarget=gun; virus.EatLeft=1;
+            if (scenario=="full") virus.Inherited.Add("nerve");
+            if (scenario=="duplicate") { virus.Elite=true; virus.Inherited.Add("rootdrill"); }
+            if (scenario=="charm") gun.RewindCharm=true;
+            var rng=s.RngState;
+            var count=virus.Inherited.Count;
+            var notice=Adjutant.Front(s);
+            StringAssert.Contains("被锁定",notice);
+            StringAssert.DoesNotContain("可能继承",notice);
+            if (scenario=="armored")
+            {
+                StringAssert.Contains("隔离装甲可挡下",notice);
+                virus.Variant=Strain.Armor;
+                StringAssert.Contains("穿透隔离装甲",Adjutant.Front(s));
+                StringAssert.Contains("可能继承 1 件",Adjutant.Front(s));
+                Assert.AreEqual(2,gun.Shield);
+                Assert.IsFalse(virus.PiercedPlate);
+                virus.PiercedPlate=true;
+                StringAssert.Contains("隔离装甲可挡下",Adjutant.Front(s));
+            }
+            if (scenario=="charm")
+            {
+                StringAssert.Contains("回溯护符",notice);
+                Assert.IsFalse(gun.RewindCharmSpent);
+            }
+            Assert.AreEqual(count,virus.Inherited.Count);
+            Assert.AreEqual(1,gun.Parts.Count);
+            Assert.AreEqual(1,virus.EatLeft);
+            Assert.AreEqual(0,s.StatInherited);
+            Assert.AreEqual(rng,s.RngState);
+            virus.StunTimer=2;
+            StringAssert.Contains("吞食暂停",Adjutant.Front(s));
+            gun.Hp=gun.MaxHp;
+            StringAssert.DoesNotContain("被锁定",Adjutant.Front(s));
+        }
+
         [Test]
         public void PartialPlateDoesNotRefillOrDisappearOnReinstall()
         {

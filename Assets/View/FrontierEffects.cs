@@ -290,24 +290,19 @@ namespace GeneGearView
                         Quad(mid-x*.65f,mid+y*1.33f,mid+x*.65f,mid-y*.62f,Lime);
                     }
                 }
-                if (e.HostMass>0 && units.TryGetValue(e.Captive,out var captive) &&
+                if (e.Captive!=0 && units.TryGetValue(e.Captive,out var captive) &&
                     enemies.TryGetValue(e.Id,out var parasite))
                 {
                     var root=parasite.HitPoint;
                     var tip=captive.HitPoint;
-                    // Route the tether around the silhouettes, below the health bars.
-                    var side=Vector3.Cross(Vector3.up,tip-root);
-                    if (side.sqrMagnitude<.01f) side=Vector3.right;
-                    var arc=side.normalized*(.58f+.05f*Mathf.Sin(5*clock))+Vector3.up*.06f;
-                    Vector3 Point(float t) => Vector3.Lerp(root,tip,t)+arc*(4*t*(1-t));
-                    var from=root;
-                    for(int segment=1;segment<=8;segment++)
+                    if (e.GateShot==0) Tether(root,tip,.58f);
+                    else if (sim.ReadRemoteGrip(e,out var entrance,out var exit))
                     {
-                        var to=Point(segment*.125f);
-                        Line(from,to,.043f,Warning);
-                        from=to;
+                        // The portal arc already identifies the pair. Only the
+                        // two local spans are occupied by the parasite.
+                        Tether(root,Cell(entrance.Row,entrance.Col)+Vector3.up*.55f,.29f);
+                        Tether(Cell(exit.Row,exit.Col)+Vector3.up*.55f,tip,.29f);
                     }
-                    Star(Point(Mathf.Repeat(clock*1.1f,1)),.085f,Gold);
                 }
                 if (e.DivisionAt>0)
                 {
@@ -319,6 +314,23 @@ namespace GeneGearView
                     Chevron(p+Vector3.up*.45f,Vector3.forward*(e.RallyLane<e.Row ? 1 : -1),.17f,.035f,Amber);
                 if (e.Cloaked(sim.Time)) Ring(p,.3f,.026f,Fade(Violet,.35f),false);
             }
+        }
+
+        void Tether(Vector3 root,Vector3 tip,float bow)
+        {
+            // Route the tether around the silhouettes, below the health bars.
+            var side=Vector3.Cross(Vector3.up,tip-root);
+            if (side.sqrMagnitude<.01f) side=Vector3.right;
+            var arc=side.normalized*(bow+.05f*Mathf.Sin(5*clock))+Vector3.up*.06f;
+            Vector3 Point(float t) => Vector3.Lerp(root,tip,t)+arc*(4*t*(1-t));
+            var from=root;
+            for(int segment=1;segment<=8;segment++)
+            {
+                var to=Point(segment*.125f);
+                Line(from,to,.043f,Warning);
+                from=to;
+            }
+            Star(Point(Mathf.Repeat(clock*1.1f,1)),.085f,Gold);
         }
 
         void BlastWarning(CanonicalEnemy e,int row,double col,bool reflected=false)
@@ -370,7 +382,7 @@ namespace GeneGearView
                 }
                 return;
             }
-            if (typ==BattleCueType.Devour || typ==BattleCueType.Inherit || typ==BattleCueType.Vine)
+            if (typ==BattleCueType.Devour || typ==BattleCueType.Inherit || typ==BattleCueType.Vine && !cue.ThroughGate)
             {
                 float s=typ==BattleCueType.Vine ? t : 1-t;
                 var start=b.origin;
@@ -387,7 +399,7 @@ namespace GeneGearView
             if (typ==BattleCueType.Mirror && Projections!=null && Projections.TryGetValue(cue.Source,out var rig))
                 Line(rig.HitPoint,point,.048f*f,Ice);
             if (typ==BattleCueType.Alert) Chevron(point+Vector3.up*(.88f+.24f*f),Vector3.down,.28f,.055f,color);
-            if (typ==BattleCueType.Gate)
+            if (typ==BattleCueType.Gate || typ==BattleCueType.Vine && cue.ThroughGate)
             {
                 if (cue.ThroughGate)
                 {

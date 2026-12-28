@@ -10,8 +10,10 @@ export const fingerprint=rules.match(/DataHash\s*=\s*"([a-f0-9]{64})"/)?.[1];
 export const field=rules.match(/\bFrontierRules\s*=\s*"(field-\d+)-"\s*\+\s*DataHash/)?.[1];
 export const archived=rules.match(/\bFirstFieldRules\s*=\s*"(field-\d+)-"\s*\+\s*DataHash/)?.[1];
 export const second=rules.match(/\bSecondFieldRules\s*=\s*"(field-\d+)-"\s*\+\s*DataHash/)?.[1];
-assert.ok(playerVersion && fingerprint && field && archived && second &&
-    new Set([field,archived,second]).size===3,'Missing or ambiguous project identifiers');
+export const third=rules.match(/\bThirdFieldRules\s*=\s*"(field-\d+)-"\s*\+\s*DataHash/)?.[1];
+assert.ok(playerVersion && fingerprint && field && archived && second && third &&
+    new Set([field,archived,second,third]).size===4,'Missing or ambiguous project identifiers');
 export const fieldId=field+'-'+fingerprint;
 export const archivedId=archived+'-'+fingerprint;
 export const secondId=second+'-'+fingerprint;
+export const thirdId=third+'-'+fingerprint;

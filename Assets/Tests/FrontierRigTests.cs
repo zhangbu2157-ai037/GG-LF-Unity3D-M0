@@ -408,6 +408,116 @@ namespace GeneGearTests
             }
         }
 
+        static CampaignRun PairedGates(string rules)
+        {
+            var run=CampaignRun.Start("chaos",true,42,new Deployment());
+            run.rules=rules;
+            Assert.IsTrue(run.Restore("chaos",true));
+            var s=run.Sim; s.Energy=5000;
+            Assert.IsTrue(run.Issue(CampaignRun.Action.Deploy,0,0,card:"space_accumulator"));
+            Assert.IsTrue(run.Issue(CampaignRun.Action.Deploy,1,4,card:"protocol_tower"));
+            s.Slot("protocol_tower").Cooldown=0;
+            Assert.IsTrue(run.Issue(CampaignRun.Action.Deploy,3,1,card:"protocol_tower"));
+            Assert.IsTrue(s.LinkGate(s.UnitAtCell(1,4).Id,2,0));
+            Assert.IsTrue(s.LinkGate(s.UnitAtCell(3,1).Id,2,0));
+            for(int i=0;i<24;i++) run.Step();
+            return run;
+        }
+
+        [Test]
+        public void GateExplosionWarningHasTwoSeparateWingsAboveTheExit()
+        {
+            var s=PairedGates(CampaignRun.FrontierRules).Sim;
+            var charge=s.SpawnVariant("capacitor",Strain.Space,1,4.9);
+            Assert.IsTrue(s.PredictBlast(charge,out var hit));
+            Assert.AreEqual(2,hit.Channel);
+            var cam=Camera.main;
+            var board=new GameObject("Explosion warning").AddComponent<BoardView3D>();
+            try
+            {
+                board.Init(s); board.Refresh(0);
+                var v=board.transform.Find("Battle effects").GetComponent<MeshFilter>().sharedMesh.vertices;
+                var tip=ViewState.CellToWorld(hit.Row,hit.Col,s.Rows,s.Cols)+Vector3.up*.76f;
+                bool left=false,right=false;
+                for(int i=0;i<v.Length;i+=4)
+                {
+                    if (Vector3.Distance((v[i]+v[i+1])*.5f,tip)>.001f) continue;
+                    var wing=(v[i+2]+v[i+3])*.5f-tip;
+                    if (wing.y<.2f) continue;
+                    float span=Vector3.Dot(wing,Camera.main.transform.right);
+                    left|=span<-.12f;
+                    right|=span>.12f;
+                }
+                Assert.IsTrue(left && right,"A downward warning must not collapse into a vertical bar.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(board.gameObject);
+                if (!cam && Camera.main) Object.DestroyImmediate(Camera.main.gameObject);
+            }
+        }
+
+        [TestCase(CampaignRun.FirstFieldRules)]
+        [TestCase(CampaignRun.SecondFieldRules)]
+        [TestCase(CampaignRun.ThirdFieldRules)]
+        [TestCase(CampaignRun.FrontierRules)]
+        public void RemoteVineUsesBothPortalEdgesUntilTheRouteCloses(string rules)
+        {
+            var run=PairedGates(rules);
+            var s=run.Sim;
+            var vine=s.SpawnVariant("parasite",Strain.Space,1,4.9);
+            BattleCue grip=default,drain=default;
+            s.Presented+=x=>{
+                if (x.Source!=vine.Id) return;
+                if (x.Type==BattleCueType.Gate) grip=x;
+                if (x.Type==BattleCueType.Vine) drain=x;
+            };
+            run.Step();
+            Assert.IsTrue(s.ReadRemoteGrip(vine,out var entry,out var exit));
+            Assert.AreEqual(0,vine.HostMass);
+            Assert.AreEqual(s.UnitAtCell(3,1).Id,vine.Captive);
+            var a=ViewState.CellToWorld(entry.Row,entry.Col,s.Rows,s.Cols)+Vector3.up*.55f;
+            var b=ViewState.CellToWorld(exit.Row,exit.Col,s.Rows,s.Cols)+Vector3.up*.55f;
+            for(int i=0;i<10;i++) run.Step();
+            foreach(var cue in new[]{grip,drain})
+            {
+                Assert.IsTrue(cue.ThroughGate);
+                Assert.AreEqual(a.x,cue.AimX);
+                Assert.AreEqual(a.z,cue.AimZ);
+                Assert.AreEqual(b.x,cue.ExitX);
+                Assert.AreEqual(b.z,cue.ExitZ);
+            }
+
+            // Create the board after both cues to isolate the persistent tether.
+            var cam=Camera.main;
+            var board=new GameObject("Remote vine").AddComponent<BoardView3D>();
+            try
+            {
+                board.Init(s); board.Refresh(.4f);
+                var mesh=board.transform.Find("Battle effects").GetComponent<MeshFilter>().sharedMesh;
+                bool Touches(Vector3 edge)
+                {
+                    var points=mesh.vertices; var colors=mesh.colors32;
+                    Color32 warning=new Color(1,.33f,.22f);
+                    for(int i=0;i<points.Length;i+=2)
+                        if (colors[i].Equals(warning) &&
+                            Vector3.Distance(edge,(points[i]+points[i+1])*.5f)<.001f) return true;
+                    return false;
+                }
+                Assert.IsTrue(Touches(a) && Touches(b));
+                s.Cells[1,4].JamUntil=s.Time+5;
+                run.Step(); run.Step(); board.Refresh(.05f);
+                Assert.AreEqual(0,vine.Captive);
+                Assert.IsFalse(s.ReadRemoteGrip(vine,out _,out _));
+                Assert.IsFalse(Touches(a) || Touches(b));
+            }
+            finally
+            {
+                Object.DestroyImmediate(board.gameObject);
+                if (!cam && Camera.main) Object.DestroyImmediate(Camera.main.gameObject);
+            }
+        }
+
         [Test]
         public void SoundCuesContinueAfterBoundedTraceAndDoNotResetOnPlayback()
         {

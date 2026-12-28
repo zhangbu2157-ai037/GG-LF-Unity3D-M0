@@ -363,32 +363,30 @@ public sealed partial class GameBootstrap
                     print.parts.Exists(part=>sim.Forecast(u,part).Allowed);
                 apply.name="ApplyBlueprint"; apply.SetEnabled(ready);
                 TextBlock(deskBody,"图纸目标    "+Workshop.Topology(print.structure)+"   "+ModList(print.parts),14,GoldInk,4);
+                string risk=print.OrderWarning();
+                if (risk.Length>0) TextBlock(deskBody,risk,14,Coral,4);
                 if (sim.CurrentField) BlueprintProduction(print,u);
             }
         }
         if (OnExpedition && !u.Fused)
         {
-            int match=sim.Plan.Immunity(u.CardId,u.Hand);
-            var a=DeskInfo(deskBody,match==2 ? "双锁抗体" : match==0 ? "没有匹配抗体" : "单锁匹配",
+            int match=u.Hand==0 ? 0 : sim.Plan.Immunity(u.CardId,u.Hand);
+            var a=DeskInfo(deskBody,u.Hand==0 ? "中性 · 无匹配手性" : match==2 ? "双锁抗体" : match==0 ? "没有匹配抗体" : "单锁匹配",
                 u.Hand==0 ? "中性配装不会灰腐化。" : "主动推进每秒基础 +5，进程满后融合零件，配装将冻结。",GoldInk);
             DeskButton(a,u.Advancing ? "停止推进" : "主动灰腐化",()=>IssueDesk(u.Advancing ? Order.CancelAdvance : Order.AdvanceBlight,u,"已更新进程")).SetEnabled(u.Advancing || match!=0 && u.Hand!=0);
         }
         if (u.Parts.Count>0 || !string.IsNullOrEmpty(u.Structure))
         {
-            var strip=DeskRow(deskBody);
-            strip.style.flexWrap=Wrap.Wrap;
-            string obstacle=null;
             void Remove(string key)
             {
                 var check=sim.Forecast(u,key,true);
-                var b=DeskButton(strip,"拆 "+Workshop.Name(key).Split(' ')[0],()=>IssueDesk(Order.Unequip,u,"已卸下"+Workshop.Name(key),key),false,142);
+                var entry=DeskInfo(deskBody,Workshop.Name(key),check.Allowed ? "拆下后    "+check.Text : check.Obstacle,
+                    !check.Allowed ? Muted : check.Overload ? Coral : Mint);
+                var b=DeskButton(entry,"拆下",()=>IssueDesk(Order.Unequip,u,"已卸下"+Workshop.Name(key),key),false,98);
                 b.SetEnabled(check.Allowed); b.name="Remove_"+key;
-                if (!check.Allowed) obstacle=check.Obstacle;
             }
             if (!string.IsNullOrEmpty(u.Structure)) Remove(u.Structure);
             foreach(string p in u.Parts) Remove(p);
-            if (obstacle!=null && !u.Fused && u.DormantUntil<=sim.Time)
-                TextBlock(deskBody,obstacle,14,GoldInk,4);
         }
         DeskHeading("库存   /   "+sim.Warehouse.Count+" 件",sim.Warehouse.Count==0 ? "每次清波后获得基础零件。结构和标签需制备。" :
             "多数谱系每件 −10，少数谱系 −35。数量相同均按 −35。稳定性 ≤30 进入过载。");
@@ -487,13 +485,20 @@ public sealed partial class GameBootstrap
         }
         foreach(var body in sim.Corpses)
         {
-            bool blocked=sim.Cells[body.Row,body.Col].Prion;
-            string warning=sim.ExposedParts(body) ? "须净化 · 病毒可继承   " : blocked ? "须净化   " : "";
-            var row=DeskInfo(deskBody,$"{body.Name}    ·    {body.Row+1} 行 {body.Col+1} 列",
-                warning+$"剩余 {body.Life:0.0} 秒   "+ModList(body.Mods),blocked ? Coral : Mint);
+            string take=sim.RemainsObstacle(body,false),cut=sim.RemainsObstacle(body,true);
+            int target=sim.FieldRevision>=4 ? body.Id : 0;
+            string sample=body.Sample && body.Hand!=0 && !string.IsNullOrEmpty(body.Card) ?
+                "   ·   "+Workshop.HandName(body.Hand)+Workshop.Name(body.Card)+"样本 ×1" : "";
+            string reward=(c.material<sim.CargoCapacity ? "素材 +1" : "素材已满")+"   ·   零件 "+ModList(body.Mods)+sample;
+            string warning=sim.ExposedParts(body) ? "病毒可继承   " : "";
+            if (take.Length>0) warning+=take;
+            if (cut.Length>0 && cut!=take) warning+=(warning.Length==0 ? "" : "   ")+cut;
+            var row=DeskInfo(deskBody,$"{body.Name}    ·    {body.Row+1} 行 {body.Col+1} 列    ·    剩余 {body.Life:0.0} 秒",
+                "回收    "+reward+"\n切除    放弃回收，消耗 18 能量，封锁 15 秒"+(warning.Length>0 ? "\n"+warning : ""),
+                warning.Length>0 ? Coral : Mint);
             row.name="Remains"+body.Id;
-            DeskButton(row,"回收",()=>IssueDesk(Order.Salvage,null,"已回收",row:body.Row,col:body.Col),true,98).SetEnabled(!blocked);
-            DeskButton(row,"切除",()=>IssueDesk(Order.Excise,null,"已切除",row:body.Row,col:body.Col),false,98).SetEnabled(!blocked && sim.Energy>=18);
+            DeskButton(row,"回收",()=>IssueDesk(Order.Salvage,null,"已回收",row:body.Row,col:body.Col,id:target),true,98).SetEnabled(take=="");
+            DeskButton(row,"切除",()=>IssueDesk(Order.Excise,null,"已切除",row:body.Row,col:body.Col,id:target),false,98).SetEnabled(cut=="");
         }
     }
 }

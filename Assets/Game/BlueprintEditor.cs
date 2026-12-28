@@ -64,9 +64,11 @@ public sealed partial class GameBootstrap
         string matched=hand==0 ? "中性不转化" : entry!=null && entry.Has(hand) ?
             (entry.Has(-hand) ? "双锁匹配" : "单锁匹配") : "无对应抗体";
         bool overload=stability<=Workshop.Threshold;
+        string risk=draft.OrderWarning();
         var header=DeskInfo(deskBody,def.Name+"    /    "+Workshop.Topology(draft.structure),
             $"{g}G {m}M    ·    {Workshop.HandName(hand)}    ·    {matched}    ·    基础稳定 {stability}"+
-            (overload ? "    过载风险" : "")+"\n"+ModList(draft.parts),overload ? Coral : Mint);
+            (overload ? "    过载风险" : "")+"\n"+ModList(draft.parts)+
+            (risk.Length>0 ? "\n"+risk : ""),overload || risk.Length>0 ? Coral : Mint);
         header.Insert(0,IconElement(ArtMap.CardIcon(draft.card),46));
         DeskButton(header,"返回列表",()=>{
             DiscardBlueprintDraft(); deskMessage=""; DrawDesk(true);

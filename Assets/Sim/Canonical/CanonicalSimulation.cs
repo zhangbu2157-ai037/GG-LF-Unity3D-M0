@@ -1337,24 +1337,30 @@ namespace GeneGearSim.Canonical
         {
             bool synergy = u.Ability == "sym_shooter" || u.Ability == "sym_multi"
                 || u.Ability == "sym_trap" || u.Ability == "sym_weaver" || (Modern && u.IsGene);
-            if (synergy)
-            {
-                int count = 0;
-                foreach (var o in Units)
-                {
-                    if (o==u || !o.Alive || !Near(o,u,1)) continue;
-                    if (Modern ? o.IsGene : o.Def.Faction=="plant") count++;
-                    if (Modern)
-                    {
-                        bool linked=HasMod(o,"spore_link");
-                        if (linked) count++;
-                        if (o.SymbiosisUntil>Time && (!linked || FieldRevision>=3)) count++;
-                    }
-                }
-                int max = u.Def.SynergyMax > 0 ? (int)u.Def.SynergyMax : 5;
-                u.SynergyLevel = Math.Min(max, count);
-            }
+            if (synergy) u.SynergyLevel=CountSynergy(u);
             else if (FieldRevision>=3) u.SynergyLevel=0;
+        }
+
+        // Equipment previews may replace one neighbor's contribution without
+        // modifying its parts, the shooter's level or any other live state.
+        private int CountSynergy(CanonicalUnit u,CanonicalUnit editing=null,string part=null,bool remove=false)
+        {
+            int count = 0;
+            foreach (var o in Units)
+            {
+                if (o==u || !o.Alive || !Near(o,u,1)) continue;
+                bool gene=Modern ? o.IsGene : o.Def.Faction=="plant";
+                if (o==editing && part==Workshop.GeneTag) gene=o.Def.Faction=="plant" || !remove;
+                if (gene) count++;
+                if (Modern)
+                {
+                    bool linked=o==editing && part=="spore_link" ? !remove : HasMod(o,"spore_link");
+                    if (linked) count++;
+                    if (o.SymbiosisUntil>Time && (!linked || FieldRevision>=3)) count++;
+                }
+            }
+            int max = u.Def.SynergyMax > 0 ? (int)u.Def.SynergyMax : 5;
+            return Math.Min(max, count);
         }
 
         private void RefreshPlantSynergy()
@@ -2984,25 +2990,27 @@ namespace GeneGearSim.Canonical
             }
         }
 
-        public bool TryExciseCorpseAt(int row, int col)
+        public bool TryExciseCorpseAt(int row, int col, int id=0)
         {
-            if (Outside && Live && InBounds(row,col,Rows,Cols) && Cells[row,col].OutpostUntil>Time)
+            if (id==0 && Outside && Live && InBounds(row,col,Rows,Cols) && Cells[row,col].OutpostUntil>Time)
             {
                 if (Energy<ExciseCost) return Reject("拆除需要 18 能量");
-                Energy-=ExciseCost; ClearHazard(row,col,"mod_forger"); EmitSound("excise"); return true;
+                Energy-=ExciseCost; ClearHazard(row,col,"mod_forger"); EmitSound("excise"); LastError=""; return true;
             }
-            for (int i = 0; i < Corpses.Count; i++)
+            var body=Remains(row,col,id);
+            if (body==null) return Reject("目标格没有可切除的残骸");
+            if (Modern)
             {
-                if (Corpses[i].Row != row || Corpses[i].Col != col) continue;
-                if (Modern && (!Live || !Outside || Cells[row,col].Prion)) return Reject("须先净化灰腐覆盖的残骸");
-                if (Energy < ExciseCost) return Reject("切除需要 18 能量");
-                if (Outside) { Cargo.excised++; SealTile(row,col,15); }
-                Energy -= ExciseCost;
-                Corpses.RemoveAt(i);
-                EmitSound("excise");
-                return true;
+                string reason=RemainsObstacle(body,true);
+                if (reason.Length>0) return Reject(reason);
             }
-            return false;
+            else if (Energy<ExciseCost) return Reject("切除需要 18 能量");
+            if (Outside) { Cargo.excised++; SealTile(row,col,15); }
+            Energy-=ExciseCost;
+            Corpses.Remove(body);
+            EmitSound("excise");
+            LastError="";
+            return true;
         }
 
         public bool RecallUnitAt(int row, int col)
@@ -3491,6 +3499,7 @@ namespace GeneGearSim.Canonical
 
         private void AddSpatialCellAcceleration(int row, int col, ref double accRow, ref double accCol, List<CanonicalUnit> sources)
         {
+            double outwardFactor=1;
             foreach (var u in sources)
             {
                 if (!u.Alive || !u.EnergyActive) continue;
@@ -3520,7 +3529,11 @@ namespace GeneGearSim.Canonical
                     }
                     if (!inRange) continue;
                     accRow += (centerRow - row) * (u.Def.Pull > 0 ? u.Def.Pull : .8) * 6 * (Modern && u.ObsScatter ? 1.65 : 1);
-                    if (Modern && u.ObsHigh && accCol>0) accCol*=.5;
+                    if (Modern && u.ObsHigh)
+                    {
+                        if (FieldRevision>=4) outwardFactor*=.5;
+                        else if (accCol>0) accCol*=.5;
+                    }
                 }
                 else if (Modern && u.Ability=="obs_curvature" && u.CurveDrain>=MaxCurve(u) &&
                     Math.Abs(row-u.Row)<=2 && Math.Abs(col-u.Col)<=2)
@@ -3535,6 +3548,9 @@ namespace GeneGearSim.Canonical
                 accRow += (lens.Row - row) * .6 * 6;
                 accCol += (lens.Col - col) * .6 * 6;
             }
+            // Apply resistance to the net outward pull, including temporary lenses.
+            // A source added after the observer must not escape the field.
+            if (accCol>0 && outwardFactor<1) accCol*=outwardFactor;
         }
 
         private void SampleSpatialAcceleration(double row, double col, out double accRow, out double accCol, List<CanonicalUnit> sources)
@@ -3628,8 +3644,7 @@ namespace GeneGearSim.Canonical
                     e.DriftRow = 0; e.DriftCol = 0;
                     if (Outside && e.EatTarget!=null) Infect(e,e.EatTarget,step);
                     e.EatLeft -= step;
-                    if (e.EatTarget == null || !e.EatTarget.Alive || e.EatTarget.ImmuneReality ||
-                        (Modern && e.EatTarget.Hp>=e.EatTarget.MaxHp*EatThreshold(e,e.EatTarget)))
+                    if (EatCancelled(e))
                     { e.EatTarget = null; e.EatLeft = -1; }
                     else if (e.EatLeft <= 0)
                     {
@@ -3640,7 +3655,7 @@ namespace GeneGearSim.Canonical
                             e.StunTimer = Math.Max(e.StunTimer, 1.6);
                             e.EatLeft = -1; e.EatTarget = null; e.AttackCooldown = 0.5;
                         }
-                        else if (victim.Shield > 0 && !(e.TypeId=="biter" && Armored(e) && !e.PiercedPlate))
+                        else if (PlateStopsBite(e,victim))
                         {
                             victim.Shield -= 1;
                             victim.Hp = Math.Max(1, victim.Hp);
@@ -3717,22 +3732,32 @@ namespace GeneGearSim.Canonical
             }
         }
 
+        internal bool EatCancelled(CanonicalEnemy e) =>
+            e.EatTarget==null || !e.EatTarget.Alive || e.EatTarget.ImmuneReality ||
+            (Modern && e.EatTarget.Hp>=e.EatTarget.MaxHp*EatThreshold(e,e.EatTarget));
+
+        internal static bool PlateStopsBite(CanonicalEnemy e,CanonicalUnit victim) =>
+            victim.Shield>0 && !(e.TypeId=="biter" && Armored(e) && !e.PiercedPlate);
+
+        internal static bool CanInheritPart(CanonicalEnemy e,string item) =>
+            Workshop.BasicPart(item) && !e.Inherited.Contains(item);
+
         private void InheritFromVictim(CanonicalEnemy e, CanonicalUnit victim)
         {
             var pool = new List<string>();
             if (Modern)
             {
                 if (victim.Fused) return;
-                foreach (string item in victim.Parts) if (Workshop.BasicPart(item)) pool.Add(item);
+                foreach (string item in victim.Parts) if (CanInheritPart(e,item)) pool.Add(item);
             }
             else
             {
                 if (!string.IsNullOrEmpty(victim.ModG)) pool.Add(victim.ModG);
                 if (!string.IsNullOrEmpty(victim.ModM)) pool.Add(victim.ModM);
+                pool.RemoveAll(id => e.Inherited.Contains(id));
             }
             int capacity = Modern ? e.ForgeCapacity : (e.Elite || e.Def.Elite || e.Def.Id == "gearhost") ? 2 : 1;
             int room = Math.Max(0, capacity - e.Inherited.Count);
-            pool.RemoveAll(id => e.Inherited.Contains(id));
             int take = Math.Min(room, pool.Count);
             for (int i = 0; i < take; i++)
             {

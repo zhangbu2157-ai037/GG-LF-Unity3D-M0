@@ -139,6 +139,21 @@ namespace GeneGearSim.Canonical
     {
         public string card, structure;
         public List<string> parts = new List<string>();
+        // Base order on an empty host. The field also accounts for neighbours,
+        // suppression and slots already used by the player.
+        public string OrderWarning()
+        {
+            int g=0,m=0;
+            for(int i=0;i<parts.Count-1;i++)
+            {
+                if (Workshop.Side(parts[i])=="G") g++; else m++;
+                int value=Workshop.Stability(g,m);
+                if (value<=Workshop.Threshold)
+                    return $"从空槽依次装配，第 {i+1} 件后基础稳定 {value}。若已过载，继续加装不能解除，需拆件恢复。";
+            }
+            return "";
+        }
+
         public bool Valid()
         {
             var def=Workshop.Card(card);

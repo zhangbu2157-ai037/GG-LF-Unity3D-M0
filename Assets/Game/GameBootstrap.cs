@@ -226,8 +226,8 @@ public sealed partial class GameBootstrap : MonoBehaviour
     {
         panActive = pinching = false;
         bool spatialLab=run.spatialLab, endless=run.endless;
-        mouseFrame = touchFrame = -2;
-        finger = -1;
+        mouseFrame = -2;
+        CancelTouch();
         ClearSelection();
         selectedCategory = spatialLab ? "regular" : GameData.Categories[0].Id;
         selectedCard = spatialLab ? null : FirstCardInCategory(selectedCategory);
@@ -553,12 +553,21 @@ public sealed partial class GameBootstrap : MonoBehaviour
                 System.Array.Copy(px,bottom+w,px,bottom+y*w,w);
         }
         foreach (var u in sim.Units)
-            if (u.Alive) DrawDot(px, w, h, offCol + u.Col, offRow + u.Row, new Color(0.37f, 0.82f, 0.48f));
-        if (sim.Lab != null)
-            foreach (var image in sim.Lab.Images)
-                if (image.Alive) DrawDot(px,w,h,offCol + image.Col,offRow + image.Row,image.Hostile ? GoldInk : Color.cyan);
+        {
+            if (!u.Alive) continue;
+            var pos = u.MoveDuration>0 ? CanonicalSimulation.MoveVisualPoint(u,(sim.Time-u.MoveStartTime)/u.MoveDuration)
+                : new MovePoint(u.Row,u.Col);
+            double half = (u.Size-1)*.5;
+            DrawDot(px,w,h,offCol+pos.Col+half,offRow+pos.Row+half,new Color(0.37f,0.82f,0.48f));
+        }
+        var images = sim.Images;
+        for (int i=0; i<images.Count; i++)
+        {
+            var image = images[i];
+            if (image.Alive) DrawDot(px,w,h,offCol + image.Col,offRow + image.Row,image.Hostile ? GoldInk : Color.cyan);
+        }
         foreach (var e in sim.Enemies)
-            if (e.Alive) DrawDot(px, w, h, offCol + e.ColF, offRow + e.Row, new Color(0.88f, 0.35f, 0.31f));
+            if (e.Alive) DrawDot(px, w, h, offCol + e.ColF, offRow + e.PosRow, new Color(0.88f, 0.35f, 0.31f));
         int crop = (MinimapCells - Mathf.Max(sim.Rows,sim.Cols) - 2)/2 * cellPx;
         minimapImage.sourceRect = new Rect(crop,crop,w-2*crop,h-2*crop);
         minimapTex.SetPixels32(px);
