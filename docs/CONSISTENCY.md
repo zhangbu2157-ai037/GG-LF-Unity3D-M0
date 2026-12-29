@@ -52,7 +52,7 @@
 | 3 改造、槽位与蓝图 | [装配与量产](CAMPAIGN.md#装配与量产)中从预配装到制备、断电、手动装配和嫁接 | [补件](../Assets/Sim/Canonical/BlueprintProduction.cs)、[生产](../Assets/Sim/Canonical/Fabrication.cs)、[装配](../Assets/Game/ResearchDesk.cs)、[嫁接测试](../Assets/Tests/GraftingTests.cs) |
 | 4 稳定性与抗体 | 对照[稳定性](FIELD-GUIDE.md#结构标签和稳定性)和[灰腐化](CAMPAIGN.md#灰腐化)，分看烧灼、同化、左右锁和融合职能 | [稳定](../Assets/Sim/Canonical/Fabrication.cs)、[转化](../Assets/Sim/Canonical/Exploration.cs)、[叛变攻击](../Assets/Sim/Canonical/GrayCombat.cs)、[状态栏](../Assets/Game/BattleOverlay.cs)、[本体测试](../Assets/Tests/FrontierTests.cs) |
 | 5 单位改进 | [单位战术](CAMPAIGN.md#协议单位与战术)中核对相邻稳定、藤网、回收、隔离、降稳、技能和七头形态 | [藤网](../Assets/Sim/Canonical/VineNetwork.cs)、[本体战斗](../Assets/Sim/Canonical/FieldCombat.cs)、[基础战斗](../Assets/Sim/Canonical/CanonicalSimulation.cs)、[协议测试](../Assets/Tests/ProtocolInteractionTests.cs)、[动作测试](../Assets/Tests/BattleRigTests.cs) |
-| 6 观测重构 | 在[空间调度](CAMPAIGN.md#观测网络)逐边编号，检查供能、引力、通行、镜面与反射后的实际命中 | [门网](../Assets/Sim/Canonical/GateNetwork.cs)、[预览几何](../Assets/Sim/Canonical/FieldGeometry.cs)、[空间原型](../Assets/Sim/Canonical/SpatialLab.cs)、[调度](../Assets/Game/SpacePlanner.cs)、[分边测试](../Assets/Tests/IndependentGateTests.cs)、[交战测试](../Assets/Tests/GateEncounterTests.cs) |
+| 6 观测重构 | 在[观测节点右栏](../Assets/Game/FacingControls.cs)或[空间调度](CAMPAIGN.md#观测网络)逐边编号，检查供能、引力、通行、镜面与反射后的实际命中 | [门网](../Assets/Sim/Canonical/GateNetwork.cs)、[预览几何](../Assets/Sim/Canonical/FieldGeometry.cs)、[空间原型](../Assets/Sim/Canonical/SpatialLab.cs)、[调度](../Assets/Game/SpacePlanner.cs)、[分边测试](../Assets/Tests/IndependentGateTests.cs)、[交战测试](../Assets/Tests/GateEncounterTests.cs) |
 | 7 与 §5.8 敌人矩阵 | 作战图鉴逐项选原型，对照[变体与限制](FIELD-GUIDE.md#敌人原型与变体)和实战预警 | [变体](../Assets/Sim/Canonical/Threat.cs)、[战斗](../Assets/Sim/Canonical/ThreatCombat.cs)、[干扰](../Assets/Sim/Canonical/Disruption.cs)、[灰腐](../Assets/Sim/Canonical/GrayCombat.cs)、[图鉴测试](../Assets/Tests/FieldGuideTests.cs)、[干扰测试](../Assets/Tests/DisruptionTests.cs) |
 | 8 数值与验证 | [实战记录](PLAYTEST.md)区分版本、种子、指令规则、逐波战果和归因。新局和历史局分别核对 | [逐波](../Assets/Sim/Canonical/WaveReport.cs)、[机制统计](../Assets/Sim/Canonical/FieldReport.cs)、[战术脚本](../Tools/Headless/Program.cs)、[回归基线](../Tools/Parity/Expected.json) |
 | 9 待定项 | 关卡限制、压力、养殖、重访收益及镜面、质量和曲率参数见[玩法手册](CAMPAIGN.md)。装机与启动见[工程说明](../README.md) | [关卡](../Assets/Sim/Canonical/Missions.cs)、[收益](../Assets/Sim/Canonical/ResearchLedger.cs)、[压力](../Assets/Sim/Canonical/Exploration.cs)、[镜面](../Assets/Sim/Canonical/FieldGeometry.cs)、[Windows 构建](../Tools/Launcher/Build.ps1) |
@@ -82,7 +82,7 @@
 | 加 `-EndlessSweep` | 仅追加四协议的 500 局无尽压力样本，每局做两次回放。检查结果、逐波、漏防和首次边射边推进事件。 |
 | 加 `-Full` | 含 `-FirstField`、`-SecondField`、`-ThirdField` 和 `-EndlessSweep`，另跑旧版 60 局、实验室 21 局和 243 次复演、64 个开关组合、五组 101 波续局、40 个不重复种子的音画事件回放、110 局战术对照与 449 局本体对局。核对 [55 份表格的行数与 SHA-256](../Tools/Parity/Expected.json)和[实测报告](PLAYTEST.md)。 |
 
-`-Web -PlayMode -Full` 可同时使用。完整运行到最后应输出 `All selected checks passed.`。普通脚本不会刷新参考值。完整回归会在各组测试前和最后一次复核时比较源码、数据、测试工具和工程配置的摘要。若运行中输入改变，提示变化的文件，防止把不同构建的结果合为一次通过。[存档指令表](SAVES.md#存档指令表)列出 29 个指令编号和各自的参数。检查时按编号比对枚举声明与命令执行分支，避免旧录像被解释成另一种操作。若有预期内的平衡更改，先按种子、波次和命令找出首个分歧，复核战果与重放，再更新对应的参考值和文档。改动发布过的战斗规则时还要维护旧存档和回放版本。
+`-Web -PlayMode -Full` 可同时使用。完整运行到最后应输出 `All selected checks passed.`。普通脚本不会刷新参考值。完整回归会在各组测试前和最后一次复核时比较源码、数据、测试工具和工程配置的摘要。若运行中输入改变，提示变化的文件，防止把不同构建的结果合为一次通过。[存档指令表](SAVES.md#存档指令表)列出 30 个指令编号和各自的参数。检查时按编号比对枚举声明与命令执行分支，避免旧录像被解释成另一种操作。若有预期内的平衡更改，先按种子、波次和命令找出首个分歧，复核战果与重放，再更新对应的参考值和文档。改动发布过的战斗规则时还要维护旧存档和回放版本。
 
 ### 1.1.5 复核
 
@@ -225,7 +225,9 @@
 
 ### Unity 行为测试
 
-1.1.5 的 `CoreTest-fd878d8e` 通过 **16 组、670 项**。下表按 1.1.5 的实际用例统计。新增 39 项，覆盖未知录像保护、残骸身份与重放、蓝图顺序、共生预估、锁定与继承、外推和频域判定、警示箭头与跨门寄生。
+右栏门号和边线操作更新后，`CoreTest-06305bab` 通过 **16 组、677 项**，无跳过。下表为这次执行的用例数。新增 7 项分边测试覆盖双向和单向门转向、源边与目标边冷却、越界与占用、空间态消退和无尽快照。另用种子 42 的观测无尽，在首次快照前后分别移动单向入口，核对回放和续局中的编号、能量与门网负载。
+
+1.1.5 的 `CoreTest-fd878d8e` 通过 **16 组、670 项**。该版新增 39 项，覆盖未知录像保护、残骸身份与重放、蓝图顺序、共生预估、锁定与继承、外推和频域判定、警示箭头与跨门寄生。
 
 1.1.4 的 `CoreTest-176ac68c` 和 `CoreTest-2e114a5a` 均通过 **16 组、631 项**，没有遗漏或跳过的用例。测试按实际执行的协议、模型和参数组合分别计数。点击测试组可查看复现条件与断言。增删用例后运行 `-PlayMode` 复核每组计数。[历次测试的变化](#历次测试的变化)保留各次运行目录。
 
@@ -245,7 +247,7 @@
 | [FrontierTests](../Assets/Tests/FrontierTests.cs) | 19 | [本体档案](SAVES.md)。一次性导入、研发存续、结算与撤离、奇点、敌人矩阵和只读回放 |
 | [FieldGuideTests](../Assets/Tests/FieldGuideTests.cs) | 26 | [战地手册](FIELD-GUIDE.md)。卡池、合法配装、关卡限制、实时数值、残血读数、叛变宿主和副官提示 |
 | [ProtocolInteractionTests](../Assets/Tests/ProtocolInteractionTests.cs) | 61 | [协议单位与战术](CAMPAIGN.md#协议单位与战术)。光能打击、目标形态、镜像去重、费用窗口、稳定性、回收、净化、隔离、接触、治疗、残骸继承与查封 |
-| [IndependentGateTests](../Assets/Tests/IndependentGateTests.cs) | 31 | [分边调度](CAMPAIGN.md#观测网络)。独立编号、冲突处理、失去空间态、跨门攻击与通行、在场与备战席快照、只读回放 |
+| [IndependentGateTests](../Assets/Tests/IndependentGateTests.cs) | 38 | [分边调度](CAMPAIGN.md#观测网络)。独立编号、边线门转向与两边冷却、冲突处理、失去空间态、跨门攻击与通行、在场与备战席快照、只读回放 |
 | [FrontierRigTests](../Assets/Tests/FrontierRigTests.cs) | 46 | [表现与画质](MODELING-PIPELINE.md)。建造、朝向、变体骨骼、多头射手双锁与增减、投影姿态、图标、亮度、阴影与音效 |
 
 #### 历次测试的变化
@@ -294,6 +296,10 @@
 ### 切场与光照
 
 可按 [工程与验证](../README.md#工程与验证)中的 `Review.mjs` 命令将三波实验、切场、多头开火、双源叠波、本体战场和密集画面整理到同一份离线核对页。脚本核对四份测试工程中的 Assets 和 Packages 与当前工程逐文件相同，读取 Windows 日志、视频规格、三档人数和截图。打开输出目录里的 `index.html` 即可查看。完整保留旁边的 `media` 目录。测试期间的预设状态会在页面中说明。
+
+**观测节点门号与独立边线复测**　`RailQA-b307340d` 在「分岔水渠」开波后模拟鼠标打开[门号设置](CAMPAIGN.md#观测网络)，模拟触控将入口从 03 改为 06。第 23 至 63 步之间战斗继续，出口仍为 03，旧通道关闭。在独立战斗场景中，主门从未编号改为 01、08 后关闭。下边增开的 02 号入口仅用一条[调向指令](SAVES.md#存档指令表)移至左边，保留原出口，再改为 03 号双向门并删除。测试同时核对取消增开、失去空间态、同号冲突、绿框配对提示和切换选中节点。1024×768、1440×600、1280×720 三种尺寸都可点到门号、取消和装配入口。截图见 `GateNumberInspector.png`、`GateAdd1280.png`、`GateSideInspector.png`。
+
+`RailQA-3aa87485` 在实验室将 A 门从 02 改为 04 再还原，朝向不变，顶部编号和通路同步更新。保留教学关四个门号和固定双门。三波共 2,015 帧，核心 40/40，拾取和关闭检查通过。本地 Windows 构建 `LaunchBuild-f9d55919` 通过启动器自检。Unity 测试、两份实机测试与本地构建的 318 个源资源文件均和工程一致。
 
 **战斗右栏调向复测**　[观测网络](CAMPAIGN.md#观测网络)的朝向按钮仅在选中本体后显示。`RailQA-59df7d64` 在交战中把 1 号单向入口从右边转到左边，原出口和下边的 2 号双向门仍然连通。战斗继续推进，冷却结束后可再次转向。静默、越界、占用及同号冲突均限制对应操作。相位锚由下边转到右边，观察者投影从第 1 行第 6 列移到第 2 行第 5 列。截图见 `GateInspector.png`、`AnchorInspector.png`。同轮使用独立触点跨帧拖动曲率滑杆，另测鼠标往返拖动。
 

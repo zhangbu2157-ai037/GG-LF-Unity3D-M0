@@ -47,6 +47,14 @@ namespace GeneGearSim.Canonical
         {
             var node=UnitById(id);
             if (!Live || !CanAssignSide(node,edge,number,flow)) return Reject("该边线未开放、调度冷却中或编号已占用");
+            SetSideGate(node,edge,number,flow);
+            RefreshPausedNetwork();
+            LastError="";
+            return true;
+        }
+
+        void SetSideGate(CanonicalUnit node,int edge,int number,GateFlow flow)
+        {
             if (node.Sides==null) node.Sides=new EdgePortal[4];
             if (node.Sides[edge]==null)
                 node.Sides[edge]=new EdgePortal { Node=node, Edge=(CellEdge)edge, Additional=true };
@@ -54,6 +62,26 @@ namespace GeneGearSim.Canonical
             port.Number=number;
             port.SideFlow=number==0 ? GateFlow.Pair : flow;
             port.SideRetune=Time+(node.ObsScatter ? .5 : 2);
+        }
+
+        public bool CanMoveSideGate(CanonicalUnit node,int from,int to) =>
+            Live && node!=null && node.ObsSpace && from!=to && to!=node.Facing &&
+            CanAssignSide(node,from,0,GateFlow.Pair) && FreeEdge(node,to);
+
+        // Keep the same endpoint in the channel. A close followed by an open would briefly
+        // reallocate power and could generate projections between two halves of a move.
+        internal bool MoveSideGate(int id,int from,int to)
+        {
+            var node=UnitById(id);
+            if (!CanMoveSideGate(node,from,to)) return Reject("请选择可调度的边线门和空闲格边");
+            var source=node.SideGate(from);
+            // Orders in flight refer to the opening object. Leave a cooling, empty slot behind.
+            node.Sides[from]=node.Sides[to];
+            node.Sides[to]=source;
+            SetSideGate(node,from,0,GateFlow.Pair);
+            node.Sides[from].Edge=(CellEdge)from;
+            source.Edge=(CellEdge)to;
+            source.SideRetune=node.Sides[from].RetuneAt;
             RefreshPausedNetwork();
             LastError="";
             return true;

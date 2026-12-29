@@ -175,6 +175,15 @@ public sealed partial class GameBootstrap
         var left=inspector.Q<Button>("InspectorEdge2");
         var right=inspector.Q<Button>("InspectorEdge0");
         Require(!inspector.Q<Button>("InspectorEdge3").enabledInHierarchy,"lab north edge blocked");
+        Require(inspector.Q("InspectorGateTabs").resolvedStyle.display==DisplayStyle.None &&
+            inspector.Q("InspectorNumber5").resolvedStyle.display==DisplayStyle.None,"only four lab numbers");
+        Press(inspector.Q<Button>("InspectorNumber4"));
+        yield return null; yield return eof;
+        Require(lab.A.Number==4 && lab.A.Edge==CellEdge.East && !lab.Linked && gateA.text.Contains("#4"),
+            "lab inspector changes just A's number and updates the top strip");
+        Press(inspector.Q<Button>("InspectorNumber2"));
+        yield return null; yield return eof;
+        Require(lab.Linked && lab.B.Number==2 && pinned,"restore A pairing without leaving the inspector");
         Press(left);
         yield return null;
         Require(lab.A.Edge==CellEdge.West && lab.A.Number==2 && lab.Linked && pinned,"turn A from inspector");

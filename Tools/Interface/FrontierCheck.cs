@@ -362,6 +362,32 @@ public sealed partial class GameBootstrap
             attributes.text.Contains("连接至") && attributes.text.Contains("门耗能"),"directed gate readout");
         yield return null; yield return new WaitForEndOfFrame();
         Capture("GateDetails");
+        // Exercise the campaign's preplaced gates on the running clock, without modifying
+        // energy, cooldowns or the fixture. Keep both pointer gestures within the HUD.
+        if (sim.Phase==SimPhase.Prep) EarlyWave();
+        int started=run.ticks;
+        float deadline=Time.realtimeSinceStartup+12;
+        var edit=inspector.Q<Button>("InspectorSetNumber");
+        while((run.ticks<=started || !edit.enabledInHierarchy) && Time.realtimeSinceStartup<deadline)
+            yield return null;
+        yield return new WaitForEndOfFrame();
+        Require(CanInteract && pinned && run.ticks>started && Reachable(edit),"retune while playing the waterway");
+        var mouse=new Event { type=EventType.MouseDown,button=0,clickCount=1,mousePosition=edit.worldBound.center };
+        using(var down=PointerDownEvent.GetPooled(mouse)) { down.target=edit; edit.SendEvent(down); }
+        mouse.type=EventType.MouseUp;
+        using(var up=PointerUpEvent.GetPooled(mouse)) { up.target=edit; edit.SendEvent(up); }
+        yield return null; yield return new WaitForEndOfFrame();
+        var six=inspector.Q<Button>("InspectorNumber6");
+        Require(Reachable(six) && entrance.Number==3 && sim.OpenGates==2,"mouse opened the number grid only");
+        int orders=run.commands.Count;
+        var touch=new Touch { fingerId=0, phase=TouchPhase.Began, tapCount=1, position=six.worldBound.center };
+        using(var down=PointerDownEvent.GetPooled(touch,EventModifiers.None)) { down.target=six; six.SendEvent(down); }
+        touch.phase=TouchPhase.Ended;
+        using(var up=PointerUpEvent.GetPooled(touch,EventModifiers.None)) { up.target=six; six.SendEvent(up); }
+        Require(run.commands.Count==orders+1 && entrance.Number==6 && entrance.Flow==GateFlow.Entrance &&
+            exit.Number==3 && sim.OpenGates==0 && sim.Phase==SimPhase.Wave && pinned && CanInteract,
+            "touch renumbers only the entrance in active combat");
+        Debug.Log("FRONTIER waterway live gate edit tick="+started+" -> "+run.ticks+" entrance="+entrance.Number);
         ClearSelection();
         Press(inventory); yield return null;
         yield return Tab(2); yield return Hit("Evacuate"); while (transitioning) yield return null;
@@ -675,6 +701,7 @@ public sealed partial class GameBootstrap
         yield return CheckCurvaturePanel();
         yield return CheckSideGates();
         yield return CheckInspectorFacing();
+        yield return CheckLiveGateEditor();
         yield return CheckSolarPreview();
         yield return CheckContaminatedParts();
         yield return CheckArchiveSeal();
@@ -1130,6 +1157,146 @@ public sealed partial class GameBootstrap
         Require(run.commands.Count==n+1 && b.Flow==GateFlow.Entrance && b.Channel==1 && b.Facing==0 &&
             b.SideGate(1).Number==2 && !Flow(2).enabledInHierarchy && sim.OpenGates==0,
             "change exit to inlet without renumbering or leaving a phantom connection");
+        run=previous; sim=run.Sim; dirty=wasDirty;
+        ResetBoard(true);
+    }
+
+    IEnumerator CheckLiveGateEditor()
+    {
+        var previous=run;
+        bool wasDirty=dirty;
+        var end=new WaitForEndOfFrame();
+        run=CampaignRun.Start("chaos",false,42,new Deployment {site=0,serial=1});
+        sim=run.Sim; sim.Energy=5000;
+        CanonicalUnit Put(string card,int r,int c)
+        {
+            sim.Slot(card).Cooldown=0;
+            Require(run.Issue(CampaignRun.Action.Deploy,r,c,card:card),card+" "+sim.LastError);
+            return sim.UnitAtCell(r,c);
+        }
+        Put("space_accumulator",0,0);
+        var a=Put("protocol_tower",2,2);
+        var b=Put("protocol_tower",2,5);
+        var gravity=Put("gravity_controller",2,3);
+        Put("curvature_amp",0,1);
+        run.Step();
+        Require(run.Issue(CampaignRun.Action.LinkGate,1,0,b.Id) &&
+            run.Issue(CampaignRun.Action.SideExit,2,1,b.Id) &&
+            run.Issue(CampaignRun.Action.SidePair,3,3,b.Id),"destinations for live gate edits");
+        for(int i=0;i<40;i++) run.Step();
+        Require(run.Issue(CampaignRun.Action.EarlyStart),"start live gate editor wave");
+        ResetBoard(true);
+        tool=CampaignRun.Action.Deploy; selectedCard=null;
+        for(int i=0;i<18;i++) board.Refresh(.05f);
+        yield return null; yield return end;
+        ClearSelection();
+        BoardClick(FrontierPoint(a.Row,a.Col,.36f));
+        yield return null; yield return end;
+        var panel=inspector.Q("InspectorFacing");
+        Button Key(string name)=>panel.Q<Button>("Inspector"+name);
+        IEnumerator Tap(string name)
+        {
+            var button=Key(name);
+            Press(button);
+            yield return null; yield return end;
+            Require(CanInteract && pinned && selectedUnit==a && sim.Phase==SimPhase.Wave && !paused && !deskOpen,
+                "stay on the active node in combat after "+name);
+        }
+        void AdvanceCooldown()
+        {
+            for(int i=0;i<40;i++) run.Step();
+            board.Refresh(.1f);
+            nextInspectorUpdate=0;
+            RefreshInspector();
+        }
+        int count=run.commands.Count, tick=run.ticks;
+        yield return Tap("SetNumber");
+        Require(!Key("Number2").enabledSelf && Reachable(Key("Number1")) &&
+            Key("Number1").ClassListContains("peer") && Key("Number3").ClassListContains("peer") &&
+            !Key("Number8").ClassListContains("peer"),"mark only compatible main numbers with counterparts");
+        Capture("GateNumberInspector");
+        yield return Tap("Number1");
+        Require(run.commands.Count==count+1 && a.Channel==1 && a.Facing==0 && sim.OpenGates==2 &&
+            !Key("SetNumber").enabledSelf,"assign a paired main gate in combat");
+        yield return Tap("AddSide");
+        Require(!Key("Number8").enabledSelf && !Key("Edge0").enabledSelf,"pick an empty edge before a number");
+        yield return Tap("Edge3");
+        yield return Tap("Flow2");
+        Require(!Key("Number2").enabledSelf,"reject a duplicate exit");
+        yield return Tap("SetNumber"); // Cancel. No commands or retunes on the proposed edge.
+        Require(!a.HasSideGates && a.SideGate(3)==null && run.commands.Count==count+1,"cancel side creation");
+        yield return Tap("AddSide");
+        yield return Tap("Edge1");
+        yield return Tap("Flow1");
+        Require(!Key("Number1").enabledSelf && !Key("Number3").enabledSelf &&
+            Key("Number2").ClassListContains("peer"),"protect both two-way numbers and suggest the single exit");
+        foreach(var size in new[]{new Vector2Int(1024,768),new Vector2Int(1440,600),new Vector2Int(1280,720)})
+        {
+            yield return CheckWindow(size);
+            Require(Reachable(Key("Number2")) && Reachable(Key("Number8")) && Reachable(Key("SetNumber")) &&
+                Reachable(unitDesk) && details.contentViewport.worldBound.height>24 &&
+                panel.worldBound.yMax<details.worldBound.yMin+1,"gate layout "+size+" "+panel.worldBound+" "+details.worldBound);
+            Capture("GateAdd"+size.x);
+        }
+        Require(run.commands.Count==count+1 && !a.HasSideGates,"no orders from the open editor");
+        yield return Tap("Number2");
+        Require(run.commands.Count==count+2 && a.SideGate(1)?.Flow==GateFlow.Entrance &&
+            sim.Other(a.SideGate(1))==b.SideGate(1) && sim.OpenGates==4 && !Key("RemoveGate").enabledSelf,
+            "add south entrance without waiting for main cooldown");
+        float speed=Time.timeScale, deadline=Time.realtimeSinceStartup+12;
+        Time.timeScale=1;
+        while(run.ticks-tick<40 && Time.realtimeSinceStartup<deadline) yield return null;
+        Time.timeScale=speed;
+        nextInspectorUpdate=0; RefreshInspector();
+        yield return null; yield return end;
+        Require(run.ticks-tick>=40 && !Key("Edge0").enabledSelf && Reachable(Key("Edge2")) &&
+            Key("Side1").ClassListContains("current"),"time advances on the selected side gate");
+        count=run.commands.Count;
+        yield return Tap("Edge2");
+        var cmd=run.commands[run.commands.Count-1];
+        Require(run.commands.Count==count+1 && cmd.action==CampaignRun.Action.MoveSideGate && cmd.id==a.Id &&
+            cmd.row==1 && cmd.col==2 && a.SideGate(1)?.Number==0 && a.SideGate(2)?.Number==2 &&
+            sim.Other(a.SideGate(2))==b.SideGate(1) && sim.OpenGates==4 && Key("Side2").ClassListContains("current"),
+            "turn entrance with a single order while keeping both paths");
+        Capture("GateMovedInspector");
+        yield return Tap("Main");
+        Require(!Key("Edge1").enabledSelf && !Key("Edge2").enabledSelf,"cannot turn over an occupied or cooling edge");
+        yield return Tap("SetNumber");
+        yield return Tap("Number8");
+        Require(a.Channel==8 && a.Facing==0 && sim.Other(a.SideGate(2))==b.SideGate(1) &&
+            sim.OpenGates==2,"renumber main without changing the extra link");
+        AdvanceCooldown();
+        yield return Tap("Side2");
+        Require(panel.Q<Label>("FacingNote").text.Contains("连接至 3 行 6 列"),"live exit on the active side");
+        Capture("GateSideInspector");
+        yield return Tap("SetNumber");
+        yield return Tap("Flow0");
+        Require(a.SideGate(2)?.Flow==GateFlow.Entrance && sim.OpenGates==2,"maintain the old connection until commit");
+        yield return Tap("Number3");
+        Require(a.SideGate(2)?.Flow==GateFlow.Pair && sim.Other(a.SideGate(2))==b.SideGate(3) &&
+            !b.SideGate(1).Online && a.Channel==8,"change side number and flow together");
+        yield return Tap("Main");
+        yield return Tap("SetNumber");
+        yield return Tap("RemoveGate");
+        Require(a.Channel==0 && a.HasSideGates && sim.OpenGates==2,"close only the main gate");
+        AdvanceCooldown();
+        yield return Tap("Side2");
+        yield return Tap("RemoveGate");
+        Require(!a.HasSideGates && !b.SideGate(3).Online && sim.OpenGates==0 && !Key("Edge2").enabledSelf &&
+            Key("Main").ClassListContains("current") && Key("RemoveGate").resolvedStyle.display==DisplayStyle.None,
+            "remove only the requested edge and prevent a double close");
+        yield return Tap("AddSide");
+        yield return Tap("Edge1");
+        gravity.Hp=0;
+        run.Step(); board.Refresh(.05f); nextInspectorUpdate=0; RefreshInspector();
+        yield return null; yield return end;
+        Require(!a.ObsSpace && !Key("Number8").enabledSelf && Reachable(Key("SetNumber")),
+            "losing space while adding cannot commit an invalid edge");
+        Require(PinAt(FrontierPoint(b.Row,b.Col,.36f)) && selectedUnit==b,"switch to peer");
+        yield return null; yield return end;
+        Require(panel.Q("InspectorNumbers").resolvedStyle.display==DisplayStyle.None &&
+            Key("Main").ClassListContains("current") && !a.HasSideGates,"discard draft on node switch");
+        Debug.Log("FRONTIER inspector gate numbers 01 -> 08 -> off, side south 02 -> west 02 -> west 03 -> removed");
         run=previous; sim=run.Sim; dirty=wasDirty;
         ResetBoard(true);
     }

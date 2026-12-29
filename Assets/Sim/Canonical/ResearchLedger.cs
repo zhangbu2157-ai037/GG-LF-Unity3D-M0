@@ -20,7 +20,7 @@ namespace GeneGearSim.Canonical
         }
         public static readonly Site[] All = {
             new Site("沉滩前哨",Mission.Survey,-1,3,8,8,"回收净化后的残骸，撤离时带回首批素材。"),
-            new Site("分岔水渠",Mission.Gates,0,4,14,11,"已设两座未编号节点。在空间调度页设为同号，分散上、下两路的冲击。"),
+            new Site("分岔水渠",Mission.Gates,0,4,14,11,"分别选中两座观测节点，在右栏设为同号双向门，分散上、下两路的冲击。"),
             new Site("逆相标本室",Mission.Hunt,1,4,20,12,"猎取带手性的灰腐形态，带回单位专属样本。",true),
             new Site("过载堤岸",Mission.Stability,1,5,22,14,"战斗期间每 10 秒冲击一次，外来降稳 +22。安全区能抵消部分损失。"),
             new Site("孢沼温床",Mission.Farming,3,5,32,22,"每 10 秒有至少 4 格灰腐时收割 1 份素材，上限含其他来源。",true),

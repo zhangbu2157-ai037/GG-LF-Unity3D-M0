@@ -468,7 +468,7 @@ public sealed partial class GameBootstrap
                 tool == Order.Recall ? "已召回" : tool == Order.Move ? "已下达移动指令" : "已重新部署";
             if (tool==Order.Redeploy && sim.CurrentField && sim.UnitAtCell(row,col) is CanonicalUnit returned &&
                 returned.Ability=="obs_node" && returned.Channel==0 && !returned.HasSideGates)
-                status.text="观测节点已重新部署，当前未编号。可在空间调度页配对。";
+                status.text="观测节点已重新部署，选中后可在右栏设置门号。";
             tool = Order.Deploy;
         }
         else if (tool != Order.Deploy || (!TryDirectMove(point,row,col) && !PinAt(point)))

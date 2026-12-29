@@ -15,7 +15,7 @@ namespace GeneGearSim.Canonical
             ConfigureGate=8, SetCircuit=9, Unequip=10, Fabricate=11, CancelJob=12, Excise=13,
             Salvage=14, AdvanceBlight=15, TurnEdge=16, LinkGate=17, FlipHand=18, CancelAdvance=19,
             Unseal=20, Transit=21, GateEntrance=22, GateExit=23, FabricateBlueprint=24,
-            SidePair=25, SideEntrance=26, SideExit=27, TransitEdge=28
+            SidePair=25, SideEntrance=26, SideExit=27, TransitEdge=28, MoveSideGate=29
         }
         [Serializable]
         public struct Command
@@ -192,6 +192,7 @@ namespace GeneGearSim.Canonical
                 case Action.SideEntrance: return Sim.LinkSideGate(c.id,c.row,c.col,GateFlow.Entrance);
                 case Action.SideExit: return Sim.LinkSideGate(c.id,c.row,c.col,GateFlow.Exit);
                 case Action.TransitEdge: return Sim.CurrentField && c.col>=0 && Sim.TransitFriend(c.id,c.row,c.col);
+                case Action.MoveSideGate: return Sim.MoveSideGate(c.id,c.row,c.col);
                 case Action.TurnEdge: return Modern && Sim.TurnEdge(c.id,c.col);
                 case Action.Transit: return Modern && Sim.TransitFriend(c.id,c.row);
                 case Action.FlipHand: return Modern && Sim.ReverseHand(c.id);

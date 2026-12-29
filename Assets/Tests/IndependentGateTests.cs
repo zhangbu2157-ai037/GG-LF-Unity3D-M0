@@ -68,7 +68,7 @@ namespace GeneGearTests
         {
             Setup(rules);
             int n=run.commands.Count;
-            foreach(var action in new[]{Order.SidePair,Order.SideEntrance,Order.SideExit,Order.TransitEdge})
+            foreach(var action in new[]{Order.SidePair,Order.SideEntrance,Order.SideExit,Order.TransitEdge,Order.MoveSideGate})
                 Assert.IsFalse(run.Issue(action,2,1,a.Id));
             Assert.AreEqual(n,run.commands.Count);
             Assert.IsFalse(a.HasSideGates);
@@ -153,6 +153,133 @@ namespace GeneGearTests
             Assert.IsTrue(run.Issue(Order.Redeploy,2,3,gravity.Id));
             Assert.AreEqual(6,s.OpenGates);
             Assert.AreSame(b.SideGate(1),s.Other(a.SideGate(1)));
+        }
+
+        [TestCase(CampaignRun.ThirdFieldRules,false)]
+        [TestCase(CampaignRun.FrontierRules,false)]
+        [TestCase(CampaignRun.FrontierRules,true)]
+        public void SideTurnKeepsDirectedLinkAndLocksOnlyTheTwoAffectedEdges(string version,bool scatter)
+        {
+            Setup(version,60,scatter);
+            Link(a,Order.SideEntrance,2,1);
+            Link(b,Order.SideExit,2,3);
+            var original=a.SideGate(1);
+            int delay=scatter ? 10 : 40;
+            Step(delay-1);
+            Assert.IsFalse(run.Issue(Order.MoveSideGate,1,2,a.Id));
+            Step();
+            int count=run.commands.Count;
+            double before=s.Energy,main=a.RetuneAt;
+            Assert.IsTrue(run.Issue(Order.MoveSideGate,1,2,a.Id),s.LastError);
+            Assert.AreEqual(count+1,run.commands.Count);
+            Assert.AreEqual(before,s.Energy);
+            Assert.AreEqual(1,a.Channel);
+            Assert.AreEqual(main,a.RetuneAt);
+            Assert.AreEqual(0,a.SideGate(1).Number);
+            Assert.IsFalse(a.SideGate(1).Online);
+            Assert.AreSame(original,a.SideGate(2));
+            Assert.AreEqual(CellEdge.West,original.Edge);
+            Assert.AreEqual(2,original.Number);
+            Assert.AreEqual(GateFlow.Entrance,original.Flow);
+            Assert.AreSame(b.SideGate(3),s.Other(original));
+            Assert.IsNull(s.Other(b.SideGate(3)));
+            Assert.AreEqual(4,s.OpenGates);
+            Assert.AreEqual(8,s.FieldLoad);
+            Link(a,Order.SidePair,3,3);
+            Step(delay-1);
+            Assert.IsFalse(s.FreeEdge(a,1));
+            Assert.IsFalse(run.Issue(Order.LinkGate,1,1,a.Id));
+            Assert.IsFalse(run.Issue(Order.SideEntrance,0,2,a.Id));
+            Step();
+            Assert.IsTrue(run.Issue(Order.MoveSideGate,2,1,a.Id),s.LastError);
+            Assert.AreSame(original,a.SideGate(1));
+            Assert.AreEqual(CellEdge.South,original.Edge);
+            Assert.AreEqual(0,a.SideGate(2).Number);
+            Assert.AreEqual(CellEdge.West,a.SideGate(2).Edge);
+            Assert.AreEqual(3,a.SideGate(3).Number);
+        }
+
+        [Test]
+        public void InvalidSideTurnsNeverDetachAnExitOrOverwriteACoolingEdge()
+        {
+            Setup();
+            Link(a,Order.SideExit,2,1);
+            Link(b,Order.SideEntrance,2,1);
+            Link(a,Order.SidePair,3,2);
+            Link(a,Order.SidePair,4,3);
+            Step(40);
+            Link(a,Order.SidePair,0,3);
+            int count=run.commands.Count;
+            var exit=a.SideGate(1);
+            double ready=exit.RetuneAt;
+            foreach(int edge in new[]{-1,0,1,2,3,4})
+                Assert.IsFalse(run.Issue(Order.MoveSideGate,1,edge,a.Id));
+            Step(40);
+            foreach(int source in new[]{-1,0,3,4})
+                Assert.IsFalse(run.Issue(Order.MoveSideGate,source,3,a.Id));
+            Assert.IsFalse(run.Issue(Order.MoveSideGate,1,3,gravity.Id));
+            Assert.IsFalse(run.Issue(Order.MoveSideGate,1,3,-1));
+            Assert.AreEqual(count,run.commands.Count);
+            Assert.AreEqual(ready,exit.RetuneAt);
+            Assert.AreEqual(3,a.SideGate(2).Number);
+            Assert.AreSame(exit,s.Other(b.SideGate(1)));
+            Assert.IsTrue(run.Issue(Order.MoveSideGate,1,3,a.Id),s.LastError);
+            Assert.AreSame(a.SideGate(3),s.Other(b.SideGate(1)));
+        }
+
+        [Test]
+        public void SideTurnRequiresSpaceAndAnInBoundsDestinationEvenForAnUnnumberedPrimary()
+        {
+            Setup();
+            var top=Put("protocol_tower",0,3);
+            Step();
+            Link(top,Order.SidePair,8,1);
+            Link(b,Order.SidePair,8,1);
+            Step(40);
+            Assert.AreEqual(0,top.Channel);
+            Assert.IsFalse(run.Issue(Order.MoveSideGate,1,3,top.Id));
+            Assert.IsTrue(run.Issue(Order.MoveSideGate,1,2,top.Id),s.LastError);
+            Assert.AreSame(b.SideGate(1),s.Other(top.SideGate(2)));
+            Assert.IsTrue(run.Issue(Order.Recall,gravity.Row,gravity.Col));
+            Step(40);
+            Assert.IsFalse(top.ObsSpace);
+            Assert.IsFalse(run.Issue(Order.MoveSideGate,2,1,top.Id));
+            Assert.AreEqual(8,top.SideGate(2).Number);
+            Link(top,Order.SidePair,0,2);
+            Assert.IsFalse(top.HasSideGates);
+        }
+
+        [TestCase(CampaignRun.ThirdFieldRules)]
+        [TestCase(CampaignRun.FrontierRules)]
+        public void SideTurnAcrossCheckpointRestoresBothCooldownsAndCommandTail(string version)
+        {
+            Setup(version);
+            Link(a,Order.SidePair,2,1);
+            Link(b,Order.SidePair,2,3);
+            Step(40);
+            Assert.IsTrue(run.Issue(Order.MoveSideGate,1,2,a.Id));
+            Assert.IsTrue(run.Issue(Order.EarlyStart));
+            s.SpawnQueue.Clear();
+            Step();
+            Assert.Greater(run.checkpointTick,0);
+            Assert.IsTrue(run.Restore("chaos",true));
+            var node=run.Sim.UnitAtCell(2,2);
+            Assert.AreEqual(0,node.SideGate(1).Number);
+            Assert.AreEqual(node.SideGate(1).RetuneAt,node.SideGate(2).RetuneAt);
+            Assert.IsFalse(run.Sim.FreeEdge(node,1));
+            Assert.IsFalse(run.Issue(Order.MoveSideGate,2,3,node.Id));
+            Step(40);
+            Assert.IsTrue(run.Issue(Order.MoveSideGate,2,3,node.Id),run.Sim.LastError);
+            var replay=run.Watch("chaos",true);
+            while(!replay.Done) Assert.IsTrue(replay.Advance());
+            Assert.IsTrue(run.Restore("chaos",true));
+            foreach(var copy in new[]{replay.Battle.Sim,run.Sim})
+            {
+                var left=copy.UnitAtCell(2,2);
+                Assert.AreSame(copy.UnitAtCell(2,4).SideGate(3),copy.Other(left.SideGate(3)));
+                Assert.AreEqual(0,left.SideGate(2).Number);
+                Assert.IsFalse(copy.FreeEdge(left,2));
+            }
         }
 
         [Test]
@@ -425,6 +552,16 @@ namespace GeneGearTests
             Assert.AreEqual(2,entrance.Number);
             Assert.AreEqual(GateFlow.Exit,exit.Flow);
             Assert.AreSame(pastBoundary ? exit : null,tape.Sim.Other(entrance));
+            for(int i=0;i<40;i++) tape.Step();
+            Assert.AreEqual(pastBoundary,tape.checkpointTick>0);
+            Assert.IsTrue(tape.Issue(Order.MoveSideGate,1,2,left),tape.Sim.LastError);
+            var moved=tape.Watch("third",true);
+            while(!moved.Done) Assert.IsTrue(moved.Advance());
+            Assert.AreEqual(2,moved.Battle.Sim.UnitAtCell(1,1).SideGate(2).Number);
+            Assert.IsTrue(tape.Restore("third",true));
+            Assert.AreEqual(0,tape.Sim.UnitAtCell(1,1).SideGate(1).Number);
+            Assert.AreEqual(moved.Battle.Sim.Energy,tape.Sim.Energy);
+            Assert.AreEqual(moved.Battle.Sim.FieldLoad,tape.Sim.FieldLoad);
         }
     }
 }

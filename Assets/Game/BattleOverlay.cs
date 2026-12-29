@@ -257,6 +257,7 @@ public sealed partial class GameBootstrap
     void HideInspector()
     {
         pinned = inspectedImage = false;
+        SelectOpening();
         if (curvePanel != null) curvePanel.style.display = DisplayStyle.None;
         if (facingPanel != null) facingPanel.style.display = DisplayStyle.None;
         selectedUnit = null;
@@ -300,6 +301,7 @@ public sealed partial class GameBootstrap
         else selectedUnit = sim.Units.Find(u => u.Id == id && u.Alive);
         if (!HasSelection) return false;
         inspectorHint.text = !image && selectedUnit?.Ability=="obs_curvature" ? "左键选中后可拖动调节曲率" :
+            !image && selectedUnit?.Ability=="obs_node" && HasFacingControl(selectedUnit) ? "左键选中后可设置传送门" :
             !image && HasFacingControl(selectedUnit) ? "左键选中后可调节朝向" : "左键选中    ·    部署优先";
         inspectorHint.style.color = Muted;
         board.SetSelection(id,enemy);

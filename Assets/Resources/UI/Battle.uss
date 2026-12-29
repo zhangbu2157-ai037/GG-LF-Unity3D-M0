@@ -22,6 +22,39 @@
     border-color: #3a626c;
 }
 #InspectorFacing Button:hover { background-color: #245461; border-color: #5ceaff; }
+#InspectorFacing #InspectorGateTabs {
+    padding-bottom: 6px;
+    margin-bottom: 2px;
+    border-bottom-width: 1px;
+    border-bottom-color: #28454e;
+}
+#InspectorFacing #InspectorGateTabs Button {
+    background-color: #0d212a;
+    border-color: #25464d;
+    height: 34px;
+}
+#InspectorFacing #InspectorGateTabs Button.current {
+    color: #7af2c0;
+    background-color: #153f39;
+    border-color: #419079;
+}
+#InspectorFacing #InspectorGateTabs Button:hover { border-color: #7af2c0; }
+#InspectorFacing #InspectorNumbers Button.peer {
+    color: #a3ffda;
+    background-color: #153f39;
+    border-color: #7af2c0;
+    border-bottom-width: 3px;
+    -unity-font-style: bold;
+}
+#InspectorFacing #InspectorAddSide, #InspectorFacing #InspectorSetNumber {
+    color: #7af2c0;
+}
+#InspectorFacing #InspectorRemoveGate {
+    color: #ffad91;
+    background-color: #34252a;
+    border-color: #81544c;
+}
+#InspectorFacing #InspectorRemoveGate:hover { border-color: #ffad91; }
 #InspectorFacing Button:disabled { opacity: 0.48; }
 #InspectorFacing Button.current {
     opacity: 1;
