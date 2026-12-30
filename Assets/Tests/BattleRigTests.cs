@@ -184,6 +184,17 @@ namespace GeneGearTests
                     Assert.AreSame(a.Find(part).GetComponent<Renderer>().sharedMaterial,
                         b.Find(part).GetComponent<Renderer>().sharedMaterial,part);
                 }
+                foreach (string prop in new[]{"cliff_0","cliff_1","cliff_2","cliff_3","tablet","base",
+                    "arch","fern","reeds","lotus","moss","vine","trail","cursor","masonry",
+                    "crest_plant","crest_human","crest_third","crest_chaos","mote","seed","round","blight"})
+                {
+                    var art = BlenderLibrary.Prop(prop);
+                    Assert.NotNull(art,prop);
+                    Assert.AreSame(art,BlenderLibrary.Prop(prop));
+                    Assert.AreEqual(art.vertexCount,art.colors32.Length,prop);
+                    Assert.IsFalse(System.Array.Exists(art.colors32,c=>c.r+c.g+c.b==0),prop+" lost pigment");
+                }
+                Assert.AreSame(BlenderLibrary.Prop("base"),a.Find("PlatformBase").GetComponent<MeshFilter>().sharedMesh);
                 var start = b.Find("Mist").localPosition;
                 for (int i=0;i<60;i++) first.Refresh(1f/60);
                 var moved = a.Find("Mist").localPosition;
@@ -359,16 +370,31 @@ namespace GeneGearTests
                     if (cue.Target == enemy.Id && cue.Type == BattleCueType.Impact) hit = true;
                 };
                 bool drawn = false;
+                bool flight = false;
                 for (int i = 0; i < 30; i++)
                 {
                     sim.StepSandbox(.05);
                     reference.StepSandbox(.05);
                     board.Refresh(.05f);
                     if (fired && mesh.vertexCount > 0) drawn = true;
+                    if (expected==BattleCueType.Launch && sim.Projectiles.Count>0 &&
+                        Resources.Load<Shader>("UnitPalette").isSupported)
+                    {
+                        var projectile=fx.GetChild(0);
+                        var type=GameData.Card(card).Faction=="plant" ? "seed" : "round";
+                        Assert.AreSame(BlenderLibrary.Prop(type),projectile.GetComponent<MeshFilter>().sharedMesh);
+                        Assert.IsTrue(projectile.gameObject.activeSelf);
+                        Assert.IsNull(projectile.GetComponent<Collider>());
+                        flight=true;
+                    }
                     Assert.AreEqual(other.Hp, enemy.Hp);
                 }
                 Assert.IsTrue(drawn);
-                if (expected == BattleCueType.Launch) Assert.IsTrue(hit);
+                if (expected == BattleCueType.Launch)
+                {
+                    Assert.IsTrue(hit);
+                    if (Resources.Load<Shader>("UnitPalette").isSupported) Assert.IsTrue(flight);
+                }
                 if (expected == BattleCueType.Beam) Assert.Greater(enemy.MarkTimer,0);
                 Assert.AreEqual(reference.RngState,sim.RngState);
             }
@@ -665,8 +691,19 @@ namespace GeneGearTests
                 board.Refresh(.05f);
                 var point = Camera.main.WorldToScreenPoint(ViewState.CellToWorld(0,m.ColF,1,7)+Vector3.up*1.38f);
                 Assert.AreEqual(m.Id,board.PickMote(point));
+                var visible=board.transform.Find("Battle effects/In flight");
+                if (Resources.Load<Shader>("UnitPalette").isSupported)
+                {
+                    Assert.IsNotNull(visible);
+                    Assert.AreSame(BlenderLibrary.Prop("mote"),visible.GetComponent<MeshFilter>().sharedMesh);
+                    var rotation=visible.rotation;
+                    board.Refresh(0);
+                    Assert.AreEqual(rotation,visible.rotation);
+                }
                 Assert.IsTrue(run.Issue(CampaignRun.Action.Collect,id:m.Id));
                 Assert.AreEqual(-1,board.PickMote(point));
+                board.Refresh(0);
+                if (visible) Assert.IsFalse(visible.gameObject.activeSelf);
             }
             finally
             {
@@ -699,6 +736,12 @@ namespace GeneGearTests
                     Assert.AreEqual(1,skin.sharedMaterials.Length);
                     Assert.AreEqual("GeneGear/UnitPalette",skin.sharedMaterial.shader.name);
                     Assert.AreEqual(mesh.vertexCount,mesh.colors32.Length);
+                    var finishes=new List<Vector4>();
+                    mesh.GetUVs(0,finishes);
+                    Assert.AreEqual(mesh.vertexCount,finishes.Count,id);
+                    Assert.IsTrue(finishes.TrueForAll(t=>t.w==2 && t.x>=0 && t.x<=1 && t.y>=0 && t.y<=1),
+                        id+" must use the exported surface data");
+                    Assert.IsFalse(System.Array.Exists(mesh.colors32,c=>c.r+c.g+c.b==0),id+" lost pigment");
                 }
                 Assert.GreaterOrEqual(bones.Length, 3);
                 Assert.AreEqual(bones.Length, mesh.bindposes.Length);

@@ -58,7 +58,6 @@ public sealed partial class GameBootstrap
         deckHeader = Box(areaA,"deck-header");
         var banner = Box(deckHeader,"protocol-banner");
         protocolMark = Box(banner,"protocol-mark");
-        protocolMark.generateVisualContent += DrawProtocol;
         protocolName = Caption(banner,"","protocol-name");
         mapSize = Caption(banner,"","map-size");
         mapFrame = Box(deckHeader,"radar");
@@ -95,47 +94,17 @@ public sealed partial class GameBootstrap
         deckCount = Caption(listBar,"","deck-count");
     }
 
-    void DrawProtocol(MeshGenerationContext ctx)
-    {
-        var pen = ctx.painter2D;
-        pen.lineWidth = 2.4f;
-        pen.strokeColor = accent;
-        var c = protocolMark.contentRect.center;
-        if (currentFaction == "plant" || currentFaction == "chaos")
-        {
-            pen.BeginPath();
-            pen.Arc(c,12,Angle.Degrees(0),Angle.Degrees(360));
-            pen.Stroke();
-        }
-        if (currentFaction == "human" || currentFaction == "chaos")
-        {
-            float r = currentFaction == "chaos" ? 7 : 11;
-            pen.BeginPath();
-            pen.MoveTo(c+new Vector2(-r,r)); pen.LineTo(c+new Vector2(r,r));
-            pen.LineTo(c+new Vector2(r,-r)); pen.LineTo(c-new Vector2(r,r));
-            pen.ClosePath(); pen.Stroke();
-        }
-        if (currentFaction == "third" || currentFaction == "chaos")
-        {
-            float r = currentFaction == "chaos" ? 5 : 13;
-            pen.BeginPath();
-            pen.MoveTo(c+Vector2.down*r); pen.LineTo(c+new Vector2(r,r*.8f));
-            pen.LineTo(c+new Vector2(-r,r*.8f)); pen.ClosePath(); pen.Stroke();
-        }
-        else
-        {
-            pen.fillColor = accent;
-            pen.BeginPath(); pen.Arc(c,4,Angle.Degrees(0),Angle.Degrees(360)); pen.Fill();
-        }
-    }
-
     void RefreshProtocol()
     {
         accent = ProtocolColor(currentFaction);
         protocolName.text = BattleTitle;
         UpdateLabLayout();
         protocolName.style.color = accent;
-        protocolMark.MarkDirtyRepaint();
+        if (protocolMark.userData as string != currentFaction)
+        {
+            protocolMark.userData=currentFaction;
+            protocolMark.style.backgroundImage=new StyleBackground(Resources.Load<Texture2D>("Art/Mark_"+currentFaction));
+        }
         deckHeader.style.borderTopColor = accent;
         deckCount.style.color = accent;
         foreach (var pair in categoryButtons)

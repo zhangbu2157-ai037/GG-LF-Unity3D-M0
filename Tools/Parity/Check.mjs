@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { verifyBlenderArt } from '../Art/Blender/Validate.mjs';
 import { playerVersion,fingerprint,field,fieldId,archivedId,secondId,thirdId } from './Versions.mjs';
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
@@ -161,6 +162,7 @@ function assets(dir) {
 }
 assets(path.join(root,'Assets'));
 assert.equal(sounds,5);
+verifyBlenderArt(root);
 const deck=fs.readFileSync(path.join(root,'Assets/Resources/Art/DeckAtlas.png'));
 assert.deepEqual([deck.readUInt32BE(16),deck.readUInt32BE(20)],[1024,768]);
 const data=read(path.join(root,'Assets/Sim/GameData.cs'));

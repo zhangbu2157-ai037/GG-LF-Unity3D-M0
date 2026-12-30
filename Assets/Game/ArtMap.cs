@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-// The launcher and the in-game UI do not load the old Art/Placeholder icons.
+// All card, category and assistant portraits share the Blender contact sheet.
 #if UNITY_6000_7_OR_NEWER
 [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
 #endif

@@ -6,6 +6,10 @@
 
 当前本体版本为 **1.1.5**。运行游戏无需安装 Unity。
 
+**Blender 美术体验版**使用独立 Unity 游戏目录。将压缩包完整解压后，双击 `Game/LawnFragments.exe` 进入协议选择，亮度可在「研发实验室 → 设置」里调整。本次独立启动器构建触发了 Windows Defender 检测，未收录在体验版中。保留系统隔离，待安全复核。
+
+### 既有 1.1.5 发行包
+
 1. 完整解压 `草坪碎片-3D本体-M0-M5-v1.1.5-Windows-x64.zip`，保留启动器旁边的 `Game` 文件夹。已有 1.1.0–1.1.4 的玩家可解压到新目录，原有档案会自动读取。
 2. 双击「草坪碎片启动器」，按 Enter 或点击「开始游戏」。从源码目录直接运行时，打开 `Builds/Windows/草坪碎片启动器.exe`。
 3. 选择协议，选卡后点击地砖部署。空格提前开波，Esc 暂停或保存返回。每个档案、每个协议首局六波，之后新开为无尽。续局保留原有规则。
@@ -61,7 +65,7 @@
 ## 战役操作
 
 - 每份档案中，共生、方舟、观测和混沌各自的第一局均为六波战役。胜利、战败或主动重开后，再玩该协议直接进入无尽。暂停、离开和继续同一局不改变模式。三个基础协议分别守住六波即可解锁混沌，无尽战绩也有效。
-- 选卡后点击地砖部署。共生先在左侧根系建光合增幅器和芽孢射手。鼠标移到金色光球上即可收集能量孢，触屏用手指划过即可。一划可以收集多颗。触屏点按在抬手时生效，滑动收集不会触发部署。备战时按空格键提前开波并领取奖励，或等待倒计时结束自动开波。
+- 选卡后点击地砖部署。共生先在左侧根系建光合增幅器和芽孢射手。鼠标移到金色晶体上即可收集能量孢，触屏用手指划过即可。一划可以收集多颗。触屏点按在抬手时生效，滑动收集不会触发部署。备战时按空格键提前开波并领取奖励，或等待倒计时结束自动开波。
 - 悬停友军、建筑或敌人可在右侧查看实时属性、技能和改造。移动到详情栏可滚动阅读。左键优先部署。没有选卡或部署失败时，单击实体可固定详情，脚下显示金色外环。固定可移动的友军后，点空地可下达一次移动命令，点其他实体可切换详情。右键或点 × 取消。
 - 按住鼠标左键拖框，松开后青色环标出可移动的友军。下一次点棋盘格优先发出队伍移动指令。单人只试目标格，多人还会尝试附近可用位置。右键取消。固定建筑和扎根单位不接受移动指令。[查看单击、框选与拾取的完整顺序](docs/CAMPAIGN.md#选中与移动)。
 - 在战场上滚动滚轮，以指针所在的地面点为中心缩放。放大后按中键拖动，按 Home 回到全图。触屏用双指缩放或平移。核心受击震动默认关闭。
@@ -82,11 +86,11 @@
 
 - 鼠标放在部署列表上滚动选卡。小地图、分类和操作按钮固定在列表上方。切换分类或协议后从第一张卡开始浏览。缺少前置建筑的卡牌不显示，建成后自动加入列表。冷却中和能量不足的卡牌仍显示。顶栏显示核心耐久。
 - 共生单位会蓄力回弹，方舟枪械射击后快速复位，观测单位瞄准时减小浮动。混沌专属装置以反向旋转的双环和脉动核心为特征，混编单位保留来源协议的动作。
-- 生成 Windows 启动器后，运行 `pwsh -File Tools/Interface/Check.ps1` 可在独立项目副本中复测滚动、按钮命中、扩图取景、鼠标扫过收集和模拟触控事件。加 `-Preview` 可录制混编演示，加 `-Transition` 可用 FFmpeg 导出每秒 60 帧的切场检查视频。
+- 运行 `pwsh -File Tools/Interface/Check.ps1 -DirectPlayer` 可在独立项目副本中复测滚动、按钮命中、扩图取景、鼠标扫过收集和模拟触控事件。加 `-Preview` 可录制混编演示，加 `-Transition` 可用 FFmpeg 导出每秒 60 帧的切场检查视频。
 
 ### 战斗反馈
 
-- 电磁辐射兵的波环亮度由各位置的合成场强决定。多道波同相时增强，反相时变暗，相消处保留地砖本色。干涉仅用于显示，伤害仍由每次攻击独立结算。用 `pwsh -File Tools/Interface/Check.ps1 -Field` 可生成双源同步与错开发射的对照视频。
+- 电磁辐射兵的波环亮度由各位置的合成场强决定。多道波同相时增强，反相时变暗，相消处保留地砖本色。干涉仅用于显示，伤害仍由每次攻击独立结算。用 `pwsh -File Tools/Interface/Check.ps1 -DirectPlayer -Field` 可生成双源同步与错开发射的对照视频。
 
 - 多头射手随共生等级长出 2～7 颗头，每颗头独立静息，按实际射击顺序出弹、后坐与回弹。详情栏显示当前头数。狙击手触发穿透时，额外命中显示金色细线。弧光散射兵的电弧沿实际命中顺序跳跃。
 - 绿色十字表示回复耐久，蓝色六边形表示获得护盾。血条上方紧贴的蓝条显示剩余护盾比例，耗尽时隐藏。隔离装甲的免疫次数单独显示在详情中。酸蚀毒液留下黄绿色轨迹，地面腐蚀圈随酸液格一同消失。
@@ -102,9 +106,11 @@
 
 ## 工程与验证
 
-在项目根目录运行 `pwsh -File Tools/Launcher/Build.ps1` 可重新打包。脚本从当前 Assets、Packages 和 ProjectSettings 创建独立副本，按路径加入 Main 场景并保留动态材质所用着色器。仅更新启动界面时加 `-LauncherOnly`。构建临时文件和上一版游戏保留在 `Builds/LaunchBuild-*`。
+在项目根目录运行 `pwsh -File Tools/Launcher/Build.ps1 -PlayerOnly` 可将独立游戏输出到全新的 `Builds/LaunchBuild-*/Output/Game`，保留原发行目录。只生成 Unity 本体，无需独立启动器。`pwsh -File Tools/Launcher/Package.ps1 -PlayerOnly` 生成独立游戏包，核对输入、解压后的文件、启动画面和亮度。附加 `-Stage Builds/LaunchBuild-xxxxxxxx` 可以复用刚生成的游戏。
 
-发布前运行 `pwsh -File Tools/Launcher/Package.ps1`。它会构建、校对源文件和程序、压缩、解压到含空格的中文目录，并依次验证封面、按钮、Enter 和直启。只有通过检查的压缩包才会复制到 `Builds` 根目录。为复查刚构建的完整副本，可指定 `-Stage Builds/LaunchBuild-xxxx`。1.1.2 起还要核对资源元数据、依赖清单与 Unity 导入前的工程设置。旧构建没有 `SourceSettings` 时直接执行完整打包命令即可。测试使用独立临时档，读取已有亮度。存档升级的独立测试见[验证范围](docs/SAVES.md#验证范围)。
+`Tools/Launcher/Build.ps1` 的完整模式会另外编译独立启动器。启动器读取 [Blender 封面](ArtSource/Cover.png)和[应用图标](ArtSource/Leaf.png)。脚本从当前 Assets、Packages 和 ProjectSettings 创建独立副本，按路径加入 Main 场景并保留动态材质所用着色器。仅更新启动界面时加 `-LauncherOnly`。构建临时文件和上一版游戏保留在 `Builds/LaunchBuild-*`。
+
+独立启动器通过安全复核后，完整发行流程用 `pwsh -File Tools/Launcher/Package.ps1`。它会构建、校对源文件和程序、压缩、解压到含空格的中文目录，并依次验证封面、按钮、Enter 和直启。只有通过检查的压缩包才会复制到 `Builds` 根目录。为复查刚构建的完整副本，可指定 `-Stage Builds/LaunchBuild-xxxx`。1.1.2 起还要核对资源元数据、依赖清单与 Unity 导入前的工程设置。旧构建没有 `SourceSettings` 时直接执行完整打包命令即可。测试使用独立临时档，读取已有亮度。存档升级的独立测试见[验证范围](docs/SAVES.md#验证范围)。
 
 使用 Unity 6000.7.1f1 打开工程和 `Assets/Scenes/Main.unity`。选择阵营、选卡后点击地砖部署，按空格提前开波。要查看骨架，在 Scene 视图启用 Gizmos，选中 `BoardView3D` 下的模型。开发排查时按 F1 可将地砖以外的渲染对象、坐标、尺寸和材质颜色写入 Unity 日志。高密度场景下此操作可能引起短暂卡顿。
 
@@ -118,13 +124,15 @@
 | [GeneGear.RigTests](Assets/Tests/GeneGear.RigTests.asmdef) | Sim、View、Game | Unity Play Mode，包括模拟、存档、模型与投影选择。测试程序集不随游戏加载 |
 
 - 玩法使用 `Assets/Sim/Canonical` 纯 C# 固定步模拟。原始 Web 表留在 `Assets/Sim/GameData.cs`，新版卡牌、改造、探索与敌人矩阵独立扩展。战斗画面读取 `ViewState` 与命中事件。
-- 峡谷湿地为实时透视场景，使用程序化地形、水面、岩壁、植被、雾和灌木。34 种单位与建筑、16 个敌人原型采用程序化蒙皮骨骼。11 类变体在原型上追加特征。光效、骨骼、音效和画质独立于命中结算。
+- [Blender 模型库](ArtSource/Foundry.blend)覆盖 34 种单位与建筑、16 个敌人原型、11 套变体部件和峡谷布景。Unity 驱动独立骨架，叠加方向光、接触阴影、环境反射与水面焦散。光效、动作、音效和画质独立于命中结算。
+- [启动器布景](ArtSource/Lagoon.blend)与卡牌肖像使用 Cycles 渲染。已有游戏资源可直接运行。修改源文件后按[重建和核对](docs/MODELING-PIPELINE.md#重建和核对)更新。
 - 支持 Windows x64。移动端输入采用同一套指针事件。模拟触摸验证与触屏设备实测分开记录。
 
 | 命令 | 验证内容 |
 | --- | --- |
 | `pwsh -File Tools/Parity/Check.ps1 -Web -Full -PlayMode` | 统一校验入口。可按需要组合三个开关。参数、基线与依赖见[逐项核对](docs/CONSISTENCY.md#复测方法)。 |
-| `pwsh -File Tools/Art/DeckAtlas.ps1 -Check` | 在临时目录重绘 48 格图标并对照导入的图集。 |
+| `pwsh -File Tools/Art/Blender/Build.ps1 -Check` | 用 Blender 重新导出模型库并核对游戏资源，全程保留源文件。 |
+| `pwsh -File Tools/Art/DeckAtlas.ps1 -Check` | 从已渲染的 48 格肖像合成图集并核对导入的图集和单图。 |
 | `pwsh -File Tools/Parity/Layers.ps1` | 六项机制开关的 64 组组合和命令回放。加 `-Mask 63` 只跑全开。 |
 | `pwsh -File Tools/Parity/Guide.ps1 -Check` | 核对新规则的卡池、前置、研发、变体及手册。去掉参数可重新生成手册。 |
 | `pwsh -File Tools/Frontier/Check.ps1 -Seeds 10` | 四协议首局与无尽、新档研发、探索全路线、快捷装配、撤离与命令回放。加 `-Survey 10` 做四组配对探索。 |
@@ -141,7 +149,7 @@
 | `pwsh -File Tools/Interface/Check.ps1 -Journey` | 通过已构建的启动器打开同一个独立测试版三次。中途暂停、续局通关，再次启动验证无尽与回放。 |
 | `pwsh -File Tools/Interface/Check.ps1 -Space` | 三波实验室的调度、结果与续局。 |
 | `pwsh -File Tools/Interface/Check.ps1 -RecordSpace` | 在三波检查中录制实机静音视频。用 FFmpeg 编码，ffprobe 核对帧数。 |
-| `pwsh -File Tools/Interface/Check.ps1 -Transition -Heads -Field` | 指针、缩放、列表与多分辨率检查，输出原始切换帧、多头与双源波形。启动器自检仍限时 40 秒。录制超出该时长时，脚本只对本次独立测试程序再等待最多 300 秒，仍须通过画面、分辨率和交互检查。 |
+| `pwsh -File Tools/Interface/Check.ps1 -DirectPlayer -Transition -Heads -Field` | 直接启动隔离的 Unity 测试程序，核对指针、缩放、列表、三种分辨率和拾取模型。输出切场、多头和双源波形，逐帧比对飞行中的芽孢弹数。 |
 | `node Tools/Interface/Frames.mjs Builds/RailQA-切场 Builds/RailQA-本体` | 替换成前述切场和本体测试的目录，分析帧差、亮度和高光比例。 |
 | `node Tools/Interface/Review.mjs Builds/RailQA-切场 Builds/RailQA-三波 Builds/RailQA-本体 Builds/Perf-千敌` | 按顺序填入 `-Transition -Heads -Field`、`-RecordSpace`、`-Frontier` 和 `-Crowd` 的原始输出目录。输出离线实机核对页，含视频、截图与 SHA-256 清单。末尾可再传 `Builds/PackageQA-编号`，核对启动器和游戏程序集后附上启动器预览。 |
 | `pwsh -File Tools/Performance/Measure.ps1 -Crowd` | 千敌同屏的三档帧时和内存。 |

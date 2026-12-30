@@ -4,10 +4,10 @@
 
 | 对象 | 本体做法 | 维护入口 |
 | --- | --- | --- |
-| 34 种友方实体 | 17 座建筑与 17 种其他单位。含突变温室、硅基铸造厂，单独配置轮廓、材质和姿势 | [主体配方](../Assets/View/ModelFactory3D.cs)、[新增配方](../Assets/View/FrontierModels.cs) |
-| 16 种敌人 | 各有基础骨架，11 种变体按维度加装识别部件。176 种组合沿用宿主的骨架。叛变宿主按其来源和多头数量绘制 | [原型与变体](FIELD-GUIDE.md#敌人原型与变体)、[验证](../Assets/Tests/FrontierRigTests.cs) |
-| 地形与环境 | 草坪、根系、空间与灰腐地格。石基、潮湿崖壁、水面、植物与薄雾。实验室显示设备标记，探索加入污染、痕迹和敌方工坊 | [场景细节](../Assets/View/SceneDetail3D.cs)、[扩图](../Assets/View/BoardExpansion3D.cs) |
-| HUD | 43 张卡、4 个分类和副官共用一张 1024×768 图集。旧占位图保留用于比对 | [图集](../Assets/Resources/Art/DeckAtlas.png)、[清单](../Assets/Game/CardInsignia.cs)、[加载](../Assets/Game/ArtMap.cs) |
+| 34 种友方实体 | 17 座建筑与 17 种其他单位。多头射手按 2–7 头和普通、双锁两种形态分别制作，共有 45 个友方模型 | [共生](../Tools/Art/Blender/biology.py)、[方舟](../Tools/Art/Blender/ark.py)、[观测与混沌](../Tools/Art/Blender/celestial.py) |
+| 16 种敌人 | 每种各有基础骨架。11 套变体部件与宿主组合出 176 种造型。叛变宿主按来源和头数绘制 | [敌人模型](../Tools/Art/Blender/hostile.py)、[原型与变体](FIELD-GUIDE.md#敌人原型与变体)、[验证](../Assets/Tests/FrontierRigTests.cs) |
+| 地形与环境 | 19 个静态网格，含地砖、底座、四种崖壁、湿地植物、光标和四枚协议徽章。水面、光斑和雾由着色器和时钟驱动 | [布景](../Tools/Art/Blender/landscape.py)、[场景细节](../Assets/View/SceneDetail3D.cs)、[扩图](../Assets/View/BoardExpansion3D.cs) |
+| HUD 与启动器 | 43 张卡、4 个分类和副官共用一张 1024×768 图集。启动器使用独立的峡谷微缩景和叶片图标 | [图集](../Assets/Resources/Art/DeckAtlas.png)、[清单](../Assets/Game/CardInsignia.cs)、[渲染](../Tools/Art/Blender/portraits.py)、[封面](../ArtSource/Lagoon.blend) |
 | 战斗声音 | 五个单声道 32 kHz WAV，按事件设置音调、增益及同类最短间隔。十个发声通道跟随本局战场销毁 | [声音事件](../Assets/View/BattleAudio.cs)、[资源](../Assets/Resources) |
 
 ### 远景识别
@@ -19,11 +19,18 @@
 - 门在格边有编号，同号门用断续弧线连接。镜面受限于实际折线，友敌投影有扫描条纹和地圈，选中后显示来源连线。箭头指示牵引方向。敌对电磁波额外加四个警示箭头。
 - 战场采用固定俯角。滚轮沿光标所在的地面点推进，最高约 2.17 倍。中键拖动，Home 回到全图。双指同时移动或张合，松手不部署。扩图时自动回到全图。核心受损震动默认关闭，可在设置中开启。
 
-### 生成与分档
+### Blender 模型库与实时光照
 
-`MeshGen` 通过旋转曲面、管线扫掠与程序化形变生成低模。石纹、岩纹、叶片和形体起伏由工程代码生成。每个实例有独立关节和一个 `SkinnedMeshRenderer`。网格按定义、头数、变体、材质路径与细节等级复用。`UnitPalette` 以顶点颜色区分五类表面，在支持时合并成一个子网格、一个材质槽，通过高光压缩保留放电器与枪口边缘。着色器不可用时回退到五个 Standard 材质槽。
+[Foundry.blend](../ArtSource/Foundry.blend) 收录 181 个网格。45 个友方模型、16 个敌人和 11 套变体部件各有原模、骨架和一份独立的低精度网格。另外有 19 个场景网格、4 个能量与弹丸网格、14 个只用于肖像的造型。后者只参加 Cycles 渲染。正式游戏从 [Foundry.bytes](../Assets/Resources/Art/Foundry.bytes) 按需读取其余 167 条记录，运行和打包都不需要安装 Blender。
 
-流畅、均衡、精细三档分别在敌人数达到 80、180、360 时降低未选中敌人的曲面细分，低于对应门槛的四分之三时恢复。每帧最多常规切换 24 个已有实例，选中对象优先恢复。简化骨架的常态采样间隔分别为 4、3、2 个表现帧。新入场、受击、攻击和眩晕变化保留逐帧姿势。模拟步长、判定体和血量刷新不降频。
+[导出器](../Tools/Art/Blender/catalog.py) 和 [Unity 读取器](../Assets/View/BlenderLibrary.cs) 共用 LFMA v1 小端格式。每个顶点占 19 字节，包含以 1/4096 格为单位的坐标、法线、sRGB 颜色、半球采样得到的局部环境遮蔽、金属度、光滑度、自发光以及两根骨骼的索引与混合比例。Unity 在 UV0 的第四分量标识这类材质。每个实例有独立关节和一个 `SkinnedMeshRenderer`，按模型、头数、变体、双锁、画质与材质路径复用网格。整件模型仅有单骨顶点时使用 Bone1，存在混合权重时使用 Bone2。原 C# 配方保留用于导出支点及缺少模型时回退。设备不支持主着色器时使用原配方和五个 Standard 材质槽。
+
+- [UnitPalette](../Assets/Resources/UnitPalette.shader) 根据实际材质分区计算高光、反射和边缘光。阳光偏暖，天空与地面提供不同颜色的补光。岩壁和石板从高度纹理恢复微表面起伏。水面叠加两组流动法线、菲涅耳反射、浅水焦散和岸线泡沫。流动和雾气跟随战场时钟。
+- 流畅档保留局部遮蔽和脚底接触阴影，关闭方向光实时投影与场景反射。均衡、精细档启用树冠透光、柔和投影和 128、256 像素的环境反射探针。探针只拍摄固定岸景，在创建、扩图完成或切换画质后分帧更新。精细档额外开启植被投影。接触阴影合并到一张动态网格，悬浮高度越高，阴影越淡。
+- 金色能量孢、芽孢弹、金属弹和灰腐弹使用四个独立的 Blender 网格。能量孢按战场时钟转动，拾取与绘制取同一悬浮位置。弹丸按行进距离自旋。四种网格复用可见对象与材质，接收光照，不挂碰撞器。能量孢收集后、弹丸命中或消失后收起对应模型。
+- [FieldInk](../Assets/Resources/FieldInk.shader) 叠加光晕、尾迹、光束和火花。电磁波仍使用下文的波场计算。血条、碰撞和命中事件沿用各自的数据。
+
+流畅、均衡、精细三档分别在敌人数达到 80、180、360 时将未选中敌人切至低精度网格与[逐顶点光照](../Assets/Resources/CrowdSurface.shader)，低于对应门槛的四分之三时恢复。每帧最多常规切换 24 个已有实例，选中对象优先恢复。低精度模型仍使用原骨架，常态采样间隔分别为 4、3、2 个表现帧。新入场、受击、攻击和眩晕变化保留逐帧姿势。模拟步长、判定体和血量刷新不降频。
 
 阴影随画质和选中状态更新。密集时流畅和均衡关闭未选中简化敌人的投影。精细档按模型所在世界平面划分边长为三分之一格的区域，同一区域里重叠的普通敌人仅保留一份实时阴影。被选中者、质量至少 3 的敌人、变体和带有标记的敌人在精细档保留独立阴影。此处只改变投影次数，所有模型仍独立渲染。见[战场帧率测试](PERFORMANCE.md)。
 
@@ -40,8 +47,8 @@
 
 ## 添加和调试动作
 
-1. `ModelFactory3D.CreateBuilder` 选择主体动作和支点高度。`Recipe` 按局部 +Y 向上、+Z 向前绘制部件。世界位置与朝向由 `BoardView3D` 负责。
-2. 在绘制每个部件前调用 `RigBuilder.Add` 或 `Bind`。支点使用模型绑定坐标。刚性部件跟随单骨，茎和触须按高度在父子骨间混合。腿部按髋、膝、足连续创建，供两段逆向运动学计算。
+1. `ModelFactory3D.CreateBuilder` 选择主体动作和支点高度。新增关节先在 `Recipe` 或 `FrontierModel` 的参考骨架里定义，再运行 `Tools/Art/Blender/ExportSkeletons.ps1` 更新 [Sockets.json](../Tools/Art/Blender/Sockets.json)。骨架变更时同时调整 Blender 的顶点组和低精度网格。
+2. Unity 局部 +Y 向上、+Z 向前，一格宽对应 1 个单位。Blender 中的坐标为 `(x, -z, y)`。支点使用模型绑定坐标。刚性部件跟随单骨，茎和触须按高度在父子骨间混合。腿按髋、膝、足连续创建，供两段逆向运动学计算。战场根节点的世界位置与朝向由 `BoardView3D` 负责。
 3. `ViewState.Sync` 读取 `CombatSignals` 的攻击与受击计数以及吞食起始状态。无目标重试、净化、铺藤和维护消耗都保持静息。移动路径采样使用 `MoveVisualPoint`。动画不回写伤害、坐标或冷却。若新增攻击机制，请同时检查这些触发条件。
 4. `ModelRig3D.Sample` 按 `RigPose` 更新局部姿势。攻击、受击、残血下垂和眩晕可叠加。普通入场用时 0.26 秒。新建建筑用 0.74 秒铺底、抬升、安装活动部件并闪光，读档和扩图不重复搭建。搭建不延迟模拟生效。退场用时 0.38 秒，回收到备战席时直接移除。返回阵营墙时暂停角色动作。
 5. 在 Test Runner 的 PlayMode 下运行 `GeneGear.RigTests`。测试覆盖所有单位和敌人的蒙皮、共享网格与独立骨架、步态、战斗、扩图和退场。动画由 C# 实时求解，项目没有额外的 FBX、Animator Controller 或烘焙动作片段。
@@ -54,7 +61,7 @@
 
 [双锁融合](CAMPAIGN.md#融合职能与击杀归属)后，齿环、叶片和脉纹随各自的花苞运动。普通和双锁形态按头数分别缓存网格，共用相同的挂点布局。已有的骨骼、瞄准目标和开火时刻保持连续。镜像也切换网格，并保留投影材质。多头单位有额外状态标记时缩小标记的垂直间距，保持护盾顶边的位置。
 
-用 `Tools/Interface/Check.ps1 -Heads` 录制 60 帧每秒的近景与全景，检查静息、生长、血条净空和七次出弹。脚本仅在独立测试副本加入演示代码。
+用 `Tools/Interface/Check.ps1 -DirectPlayer -Heads` 录制 60 帧每秒的近景与全景，检查静息、生长、血条净空和七次出弹。脚本仅在独立测试副本加入演示代码。
 
 ## 技能挂点与命中反馈
 
@@ -99,11 +106,26 @@
 
 ## 源文件与复查
 
-1. 模型与动作以 C# 配方为源。单位局部 +Z 朝前、+Y 朝上，格宽对应 Unity 1 单位。每个关节保留绑定矩阵，双权重总和为 1。模型名与卡或敌人定义的 ID 对应。替换为外部网格时需要重新验证发射挂点、受击点、占地、投影、皮肤权重和血条净空。
-2. 图标按 [DeckAtlas.cs](../Tools/Art/DeckAtlas.cs) 的矢量图形生成。每格 128×128，按清单从左上开始排列。Windows 上运行 `pwsh -File Tools/Art/DeckAtlas.ps1 -Check` 验证图集，去掉 `-Check` 才会重绘。导入保留长宽比，启用透明边缘处理。运行时切成共用纹理的 Sprite。原 `gen_card_icons.py` 只用于历史占位目录。
+1. 用 Blender 4.5 LTS 打开 [Foundry.blend](../ArtSource/Foundry.blend)。在大纲中显示隐藏的 `Bind · 名称` 骨架和对应的 `_lod` 网格。编辑模式下调整绑定姿势的顶点，保留对象名、`catalog`、`Pigment` 点颜色、[材质](../Tools/Art/Blender/modelkit.py)及对应关节的顶点组。可直接调整 Principled BSDF 的常量金属度、粗糙度和连接点颜色后的自发光强度。导出器会检查骨架父子关系与绑定支点。模型库导出读取原网格，不导出陈列位置、姿势预览或未应用的造型修改器。超过两根骨骼的权重只保留最高两项并重新归一化。复核发射点、受击点、投影、血条净空和大小两版的轮廓。
+2. [肖像原图](../ArtSource/Portraits.png) 按清单从左上开始排列，每格 256×256。由 [DeckAtlas.cs](../Tools/Art/DeckAtlas.cs) 缩至每格 128×128 并添加边框。旧 `Placeholder` 路径下的同名单图同步更新，保留 Unity 引用。旧脚本 `gen_card_icons.py` 仅供历史比对，输出到 `Builds/LegacyArt`。启动器单独从 [Lagoon.blend](../ArtSource/Lagoon.blend) 渲染封面，并从模型库渲染图标。
 3. 原创音效由 Sound 生成并剪辑，保留可运行的 PCM 源文件。SfxPod 用于芽孢与酸液，SfxLatch 用于机械、建造与波次，SfxDischarge 用于激光、电磁、空间和警告，SfxGravel 用于破碎与退场，SfxDroplet 用于能量和恢复。触发以实际事件为准，音量为 0 时停止触发。
 4. 本体将小型常驻声音和图集放在 Resources，按局创建模型、姿势、投影材质与效果网格。当前以普通 Git 文件与随附的 Unity 元数据管理这些资产，无需 Addressables 远程目录或 Git LFS 下载。新增大型二进制资产时先核对体积、加载方式、来源和授权，再决定是否分组或迁移。
-5. `Tools/Interface/Check.ps1 -Frontier` 生成四个施工时点、同帧光照对照、近景状态标识、门网和探索画面。`-Heads -Field -Transition` 检查多头、波环和切换。分析指令见[本体核对表](CONSISTENCY.md)。
+5. `Tools/Interface/Check.ps1 -Frontier` 生成四个施工时点、同帧光照对照、近景状态标识、门网和探索画面。`-DirectPlayer -Heads -Field -Transition` 直接运行 Unity 测试程序，检查多头、波环、能量孢拾取和切换。分析指令见[本体核对表](CONSISTENCY.md)。
+
+### 重建和核对
+
+在工程根目录运行。脚本优先使用 `Builds/BlenderPortable/blender-4.5.18-windows-x64/blender.exe`，也可以将 Blender 加入 PATH 或用 `-Blender` 指定程序。参考导出使用 Blender 4.5.18 LTS。Cycles 优先使用可用的 GPU，没有相应设备时使用 CPU。
+
+| 目的 | PowerShell 命令 |
+| --- | --- |
+| 校验资源、权重、法线、骨骼顺序和图集清单 | `node Tools/Parity/Check.mjs` |
+| 从两个精度的源网格重新导出到临时目录，比较二进制和图集 | `pwsh -File Tools/Art/Blender/Build.ps1 -Check` |
+| 在独立 Unity 工程比对 66 套参考骨架，六种双锁复用同头数支点 | `pwsh -File Tools/Art/Blender/ExportSkeletons.ps1 -Check` |
+| 仅更新游戏内模型库 | `pwsh -File Tools/Art/Blender/Build.ps1 -MeshesOnly` |
+| 从现有两份 Blender 工程更新模型、肖像、图集、界面、纹理和启动器图片 | `pwsh -File Tools/Art/Blender/Build.ps1` |
+| 只检查现有肖像合成的游戏图集 | `pwsh -File Tools/Art/DeckAtlas.ps1 -Check` |
+
+**手改源文件时注意备份。** 默认构建保留两份 Blender 工程。显式使用 `-RecreateMaster` 会从脚本重建并覆盖 `Foundry.blend` 和 `Lagoon.blend`。再加 `-MeshesOnly` 时只重建前者与游戏模型库。
 
 ## 电磁辐射波的亮度
 

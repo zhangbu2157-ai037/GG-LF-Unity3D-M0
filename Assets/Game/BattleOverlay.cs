@@ -117,6 +117,7 @@ public sealed partial class GameBootstrap
         pauseLayer.style.display = DisplayStyle.None;
         root.Add(pauseLayer);
         var panel = new VisualElement();
+        panel.AddToClassList("pause-panel");
         panel.style.width = 402;
         panel.style.maxWidth = Length.Percent(90);
         panel.style.backgroundColor = Ink;

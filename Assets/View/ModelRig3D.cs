@@ -23,6 +23,7 @@ namespace GeneGearView
         UnitMotion tuning;
         SkinnedMeshRenderer skin;
         bool palette;
+        Material originalFinish;
         bool castingShadow=true;
         internal void CastShadow(bool enabled)
         {
@@ -40,6 +41,9 @@ namespace GeneGearView
             var next=ModelFactory3D.Definition(id,0,palette,variant,low);
             if (next.Joints.Length!=bones.Length) return;
             skin.sharedMesh=next.Mesh;
+            skin.quality=next.Skinning;
+            if (palette)
+                skin.sharedMaterial=low && next.Authored ? ModelFactory3D.CrowdFinish(originalFinish) : originalFinish;
             skin.localBounds=bounds;
             // Preserve the full resolution hit volume and label anchor while changing detail.
             Reduced=low;
@@ -141,7 +145,7 @@ namespace GeneGearView
             palette = materials.Length == 1;
             skin = gameObject.AddComponent<SkinnedMeshRenderer>();
             skin.sharedMaterials = materials;
-            skin.quality = SkinQuality.Bone2;
+            originalFinish = materials[0];
             skin.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             skin.receiveShadows = true;
             Current = RigPose.Rest(0);
@@ -179,6 +183,7 @@ namespace GeneGearView
                     heads[(int)joint.Phase] = new ShooterHead { Tip=i, Fired=-10f, Born=time };
             }
             skin.sharedMesh = rig.Mesh;
+            skin.quality = rig.Skinning;
             skin.bones = bones;
             skin.rootBone = bones[0];
             var bounds = rig.Mesh.bounds;

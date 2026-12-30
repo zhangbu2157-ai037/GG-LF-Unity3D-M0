@@ -118,6 +118,7 @@ namespace GeneGearView
             skirt.localScale += extra;
             MapStone(foundation);
             MapStone(skirt);
+            landscape.Fit(builtRows,builtCols);
             effects.RippleRows = effects.RippleCols = false;
             extensions.gameObject.SetActive(false);
             Destroy(extensions.gameObject);

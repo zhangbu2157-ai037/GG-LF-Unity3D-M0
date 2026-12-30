@@ -17,6 +17,17 @@ public sealed partial class GameBootstrap
         var g=FindAnyObjectByType<GameBootstrap>();
         g.StartCoroutine(g.ExerciseRail());
     }
+    int FlightCount(string asset)
+    {
+        int count=0;
+        var root=board.transform.Find("Battle effects");
+        foreach (Transform item in root)
+            if (item.gameObject.activeSelf && item.name=="In flight" &&
+                item.GetComponent<MeshFilter>().sharedMesh==BlenderLibrary.Prop(asset) &&
+                !item.GetComponent<Collider>()) count++;
+        return count;
+    }
+
     IEnumerator RailShot(string name)
     {
         yield return new WaitForSeconds(.23f);
@@ -83,8 +94,26 @@ public sealed partial class GameBootstrap
         Time.captureFramerate = 0;
     }
 
+    IEnumerator RailSize(int width,int height)
+    {
+        Screen.SetResolution(width,height,FullScreenMode.Windowed);
+        float deadline=Time.realtimeSinceStartup+6;
+        do
+        {
+            yield return null;
+            if (Time.realtimeSinceStartup>deadline)
+                throw new System.InvalidOperationException("Resize timed out "+width+"x"+height);
+        } while (Screen.width!=width || Screen.height!=height);
+        yield return new WaitForSecondsRealtime(.35f);
+    }
+
     IEnumerator ExerciseRail()
     {
+        while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
+        // Like the Frontier probe, let a hidden player establish its drawable
+        // back buffer before any camera or transition frame is sampled.
+        yield return RailSize(1280,700);
+        yield return RailSize(1280,720);
         for (int i=0;i<18;i++)yield return null;
         yield return RailShot("Protocols");
         if (File.Exists("Transition.flag")) yield return RecordTransition();
@@ -129,13 +158,13 @@ public sealed partial class GameBootstrap
             Wheel(30);yield return null;
             ok &= RailValid();
         }
-        Screen.SetResolution(1024,768,FullScreenMode.Windowed);
+        yield return RailSize(1024,768);
         yield return RailShot("Narrow");
         ok &= RailValid() && CornerVisible();
-        Screen.SetResolution(1440,600,FullScreenMode.Windowed);
+        yield return RailSize(1440,600);
         yield return RailShot("Wide");
         ok &= RailValid() && CornerVisible();
-        Screen.SetResolution(1280,720,FullScreenMode.Windowed);
+        yield return RailSize(1280,720);
         yield return new WaitForSeconds(.4f);
         SetPaused(true);
         yield return RailShot("Pause");
@@ -232,13 +261,14 @@ public sealed partial class GameBootstrap
         for (int i=0;i<22;i++) board.Refresh(.05f);
         hudTimer=1;
         UpdateHud();
-        status.text="鼠标或手指划过金色光球即可收集能量孢";
+        status.text="鼠标或手指划过金色晶体即可收集能量孢";
+        int crystals=FlightCount("mote");
         yield return RailShot("Shield");
         int before=sim.StatEnergyCollected;
         BattleMouse(Point(2,1,1.38f),false);
         yield return null;
         BattleMouse(Point(2,4,1.38f),false);
-        pickupOk = sim.Motes.Count==1 && sim.StatEnergyCollected>before;
+        pickupOk = crystals==3 && sim.Motes.Count==1 && sim.StatEnergyCollected>before;
         Debug.Log("Mouse sweep="+pickupOk);
         BattleTouch(7,Point(3,2),TouchPhase.Began,false);
         yield return null;
@@ -252,7 +282,10 @@ public sealed partial class GameBootstrap
         BattleTouch(1,Point(2,5,1.38f),TouchPhase.Moved,false);
         yield return null;
         BattleTouch(1,Point(3,2),TouchPhase.Ended,false);
-        pickupOk &= sim.Motes.Count==0 && !HasSelection && sim.Units.Count==2;
+        board.Refresh(0);
+        int remaining=FlightCount("mote");
+        pickupOk &= sim.Motes.Count==0 && remaining==0 && !HasSelection && sim.Units.Count==2;
+        Debug.Log($"PICKUPS visible={crystals} after={remaining}");
         Debug.Log($"Touch sweep={pickupOk} motes={sim.Motes.Count} selection={HasSelection} units={sim.Units.Count}");
         BattleTouch(2,Point(3,2),TouchPhase.Began,false);
         yield return null;
@@ -466,7 +499,7 @@ public sealed partial class GameBootstrap
         var start = camera.transform.position;
         var focus = ViewState.CellToWorld(2,3,sim.Rows,sim.Cols) + Vector3.up*.78f;
         var frame = new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
-        int placed = 0;
+        int placed = 0, peak = 0;
         using (var stream = File.Create("Heads.rgb"))
         for (int i=0;i<360;i++)
         {
@@ -480,6 +513,9 @@ public sealed partial class GameBootstrap
             camera.transform.position = Vector3.Lerp(focus-camera.transform.forward*3.05f,start,pull);
             if (i%3==0) sim.Step();
             board.Refresh(1f/60,(i%3)/60f);
+            int seeds=FlightCount("seed");
+            if (seeds!=sim.Projectiles.Count) throw new System.InvalidOperationException("Spore mesh count");
+            peak=Mathf.Max(peak,seeds);
             if (i%6==0)
             {
                 hudTimer=1; UpdateHud();
@@ -493,7 +529,8 @@ public sealed partial class GameBootstrap
             if (i==42 || i==185 || i==215 || i==339) File.WriteAllBytes($"Heads{i}.png",frame.EncodeToPNG());
         }
         Destroy(frame);
-        Debug.Log($"HEADS count={shooter.HeadCount} mask={mask}");
+        if (peak==0) throw new System.InvalidOperationException("No physical seed round");
+        Debug.Log($"HEADS count={shooter.HeadCount} mask={mask} seeds={peak}");
     }
 
     IEnumerator PreviewRadiation()

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param([string]$Unity, [switch]$Preview, [switch]$Transition, [switch]$Field, [switch]$Heads,
-      [switch]$Space, [switch]$RecordSpace, [switch]$Frontier, [switch]$Journey)
+      [switch]$Space, [switch]$RecordSpace, [switch]$Frontier, [switch]$Journey, [switch]$DirectPlayer)
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $stage = Join-Path $project ('Builds/RailQA-' + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -10,7 +10,8 @@ if ([int]$Space.IsPresent + [int]$Frontier.IsPresent + [int]$Journey.IsPresent +
     throw 'Choose one of -Space, -Frontier, -Journey or the ordinary rail/film checks.'
 }
 $capture = $Preview -or $Transition -or $Heads -or $Field
-if (!$Space -and !$Frontier -and !(Test-Path -LiteralPath $launcher)) { throw 'Build the Windows launcher first.' }
+if ($DirectPlayer -and $Journey) { throw 'The three-start journey requires its separate launcher checks.' }
+if (!$Space -and !$Frontier -and !$DirectPlayer -and !(Test-Path -LiteralPath $launcher)) { throw 'Build the Windows launcher first.' }
 if (!$Unity) {
     $version = ((Get-Content "$project/ProjectSettings/ProjectVersion.txt" -First 1) -split ' ')[1]
     $Unity = Join-Path $env:ProgramFiles "Unity/Hub/Editor/$version/Editor/Unity.exe"
@@ -100,19 +101,26 @@ if ($Field) { [void](New-Item -ItemType File -Path "$game/Field.flag") }
 if ($Preview) {
     [void](New-Item -ItemType File -Path "$game/Preview.flag")
 }
-Copy-Item -LiteralPath $launcher -Destination "$stage/Output/ReviewLauncher.exe"
-$timer = [Diagnostics.Stopwatch]::StartNew()
-$job = Start-Process -WindowStyle Hidden -PassThru -FilePath "$stage/Output/ReviewLauncher.exe" -WorkingDirectory $stage -ArgumentList '--check'
-if (!$job.WaitForExit(65000)) { throw "Launcher stalled. Check $stage/Verify.log" }
-if ($job.ExitCode) {
-    # Only the 40 s startup timeout may hand off to a still-running capture.
-    # A failed launch, another player's window or a failed probe must not pass.
-    $playerPath = (Get-Item -LiteralPath "$game/LawnFragments.exe").FullName
-    $player = Get-Process -Name LawnFragments -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $playerPath }
-    if (!$capture -or $timer.ElapsedMilliseconds -lt 40000 -or @($player).Count -ne 1) {
-        throw "UI check failed with exit code $($job.ExitCode). Check $stage/Verify.log"
+if ($DirectPlayer) {
+    # This test covers the Unity player and in-game HUD only.
+    $arguments = '-gglf-check -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -logFile "{0}/Verify.log"' -f $stage
+    $job = Start-Process -WindowStyle Hidden -PassThru -FilePath "$game/LawnFragments.exe" -WorkingDirectory $game -ArgumentList $arguments
+    if (!$job.WaitForExit(300000) -or $job.ExitCode) { throw "Game check failed. Inspect $stage/Verify.log" }
+} else {
+    Copy-Item -LiteralPath $launcher -Destination "$stage/Output/ReviewLauncher.exe"
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $job = Start-Process -WindowStyle Hidden -PassThru -FilePath "$stage/Output/ReviewLauncher.exe" -WorkingDirectory $stage -ArgumentList '--check'
+    if (!$job.WaitForExit(65000)) { throw "Launcher stalled. Check $stage/Verify.log" }
+    if ($job.ExitCode) {
+        # Only the 40 s startup timeout may hand off to a still-running capture.
+        # A failed launch, another player's window or a failed probe must not pass.
+        $playerPath = (Get-Item -LiteralPath "$game/LawnFragments.exe").FullName
+        $player = Get-Process -Name LawnFragments -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $playerPath }
+        if (!$capture -or $timer.ElapsedMilliseconds -lt 40000 -or @($player).Count -ne 1) {
+            throw "UI check failed with exit code $($job.ExitCode). Check $stage/Verify.log"
+        }
+        if (!$player.WaitForExit(300000) -or $player.ExitCode) { throw "Capture failed. Check $stage/Verify.log" }
     }
-    if (!$player.WaitForExit(300000) -or $player.ExitCode) { throw "Capture failed. Check $stage/Verify.log" }
 }
 $check = Select-String -Path "$stage/Verify.log" -Pattern '^CHECK rail=True'
 if (!$check) { throw "Missing UI result in $stage/Verify.log" }

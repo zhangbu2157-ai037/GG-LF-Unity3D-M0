@@ -7,6 +7,12 @@ $launcher = "$project/Builds/Windows/草坪碎片启动器.exe"
 if (!$Crowd -and !$Combat -and !$Endless -and !(Test-Path -LiteralPath $launcher)) { throw 'Build the Windows launcher first.' }
 if ([int]$Crowd.IsPresent+[int]$Combat.IsPresent+[int]($Endless -gt 0) -gt 1) { throw 'Choose one benchmark per run.' }
 function Invoke-CrowdMeasurement([string]$PlayerRoot,[string]$OutputFolder,[bool]$Reference) {
+    # The Windows player enforces a single instance across the isolated test builds.
+    foreach ($other in Get-Process -Name LawnFragments -ErrorAction SilentlyContinue) {
+        if (!$other.HasExited -and !$other.WaitForExit(300000)) {
+            throw 'Another player is still active. The crowd measurement was not started.'
+        }
+    }
     $name=Split-Path -Leaf $PlayerRoot
     $arguments = '-gglf-crowd "'+$name+'" -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -logFile "'+$OutputFolder+'/Verify.log"'
     $job = Start-Process -WindowStyle Hidden -PassThru -FilePath "$PlayerRoot/Output/Game/LawnFragments.exe" -WorkingDirectory $OutputFolder -ArgumentList $arguments

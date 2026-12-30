@@ -38,7 +38,7 @@
 | M3 灰腐与失败记忆 | 病毒、主动、环境基础进程每秒 10、5、1。新局的根系只减半环境进程，隔离可暂停环境同化。非中性宿主叛变或受控，双锁按四类职能异化。最多三道错齿痕迹。仅活动档案前台计时传播，倒计时独立于副官提示 | [同化](../Assets/Sim/Canonical/Exploration.cs)、[叛变攻击](../Assets/Sim/Canonical/GrayCombat.cs)、[残留](../Assets/Sim/Canonical/ResearchLedger.cs)、[副官](../Assets/Sim/Canonical/Adjutant.cs)、[战场提示](../Assets/Game/FieldNotice.cs)、[标题](../Assets/Game/ProtocolTitle.cs)、[进度测试](../Assets/Tests/FrontierTests.cs) |
 | M4 观测网络 | 静默保底，空间管方向与范围，散射管频率或场强，高能管目标数和通道增益。双向配对与单向多进一出，门按编号供电，过载分级关闭，镜面与奇点共用预览几何 | [四态](../Assets/Sim/Canonical/ObserverModes.cs)、[门网](../Assets/Sim/Canonical/GateNetwork.cs)、[镜面](../Assets/Sim/Canonical/FieldGeometry.cs)、[射界](../Assets/Sim/Canonical/FieldSight.cs)、[预览](../Assets/Game/SpacePlanner.cs)、[分边测试](../Assets/Tests/IndependentGateTests.cs)、[调度测试](../Assets/Tests/NetworkOrderTests.cs) |
 | M4 敌人 | 6 类、16 原型、每种 11 个单维变体，含禁配与出场条件。叛变宿主另保留来源模型和攻击。轮廓、附加部件与图鉴共用身份 | [原型](../Assets/Sim/Canonical/Threat.cs)、[出场](../Assets/Sim/Canonical/ThreatSchedule.cs)、[攻击](../Assets/Sim/Canonical/ThreatCombat.cs)、[干扰](../Assets/Sim/Canonical/Disruption.cs)、[过门测试](../Assets/Tests/GateEncounterTests.cs)、[外观测试](../Assets/Tests/FrontierRigTests.cs) |
-| M5 表现与设置 | 程序化蒙皮、细节层级、动作分档、三档画质、五个战场音效、音量与静音。守备者呼号和草坪编号显示在本地 | [蒙皮](../Assets/View/ModelRig3D.cs)、[音效](../Assets/View/BattleAudio.cs)、[画质](../Assets/View/PresentationOptions.cs)、[设置](../Assets/Game/FieldManual.cs)、[性能记录](PERFORMANCE.md) |
+| M5 表现与设置 | Blender 蒙皮模型、实时光影、细节层级、动作分档、三档画质、五个战场音效、音量与静音。守备者呼号和草坪编号显示在本地 | [模型库](../Assets/View/BlenderLibrary.cs)、[蒙皮](../Assets/View/ModelRig3D.cs)、[音效](../Assets/View/BattleAudio.cs)、[画质](../Assets/View/PresentationOptions.cs)、[设置](../Assets/Game/FieldManual.cs)、[性能记录](PERFORMANCE.md) |
 | M5 交付 | Windows x64 独立构建，保留上版。千级测试分开记录帧耗、内存、负载和回放，实机脚本通过不计作真人评价 | [启动与验证](../README.md)、[构建](../Tools/Launcher/Build.ps1)、[打包](../Tools/Launcher/Package.ps1)、[升级](../Tools/Launcher/Upgrade.ps1)、[测量](../Tools/Performance/Measure.ps1)、[离线验收页](../Tools/Interface/Review.mjs) |
 
 ## 从旧草案追到当前实现
@@ -292,6 +292,13 @@
 | 32 | 启用 16 原型的变体调度。 |
 
 当前 64 组中 62 胜、2 败。编号 44、45 均在守完第 3 波后失守。每组按完整命令回放，核对胜负、随机状态、核心、能量、击杀、过载、异化、制备、通行、投影、变体和压缩战报。全开在第 7,774 步通过 4 波，核心剩余 220，共 87 条指令，制备 1 次、转化 1 次、穿门 12 次、生成 3 个敌方镜像，遇到 13 个变体。该测试验证组合能共同工作，难度统计另见[战术对照](PLAYTEST.md)。
+
+### Blender 体验版核对
+
+- `CoreTest-591de3ee` 通过 16 组 677 项。66 套参考骨架通过比对。Blender 源文件导出的 167 条网格记录与游戏模型库逐字节一致。
+- `RailQA-5e604d7c` 通过 156 帧切场检查。第 74–80 帧换景遮罩内帧差为零。三个能量孢收集后没有残留模型，七个头均有出弹，双源电磁波重叠 186 帧。`RailQA-a8cd7e25` 记录三波 2,014 帧，核心 40/40。`RailQA-d2b9b85a` 核对 16 类敌人、门网、装配和亮度。
+- 上述工程、千敌测试 `Perf-9259633d` 和单独的 Unity 本体 `LaunchBuild-8cc5403e` 均对齐 356 个资源和依赖输入。`PackageQA-ca783cb2` 核对 25 个工程设置与 173 个解压文件，直接启动通过。`Review-sWgCUj` 收录录像、截图和 Blender 渲染图。
+- 独立启动器构建 `LaunchBuild-4bfe68d1` 触发 Microsoft Defender 检测，两份启动器已隔离，检测性质待复核。体验包仅含独立 Unity 游戏，未带启动器。没有进行移动真机验收。
 
 ### 切场与光照
 

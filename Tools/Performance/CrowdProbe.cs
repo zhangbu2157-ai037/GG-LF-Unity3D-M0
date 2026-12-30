@@ -117,9 +117,23 @@ public sealed partial class GameBootstrap
             File.WriteAllBytes("Crowd"+tier+".png",image.EncodeToPNG());
             Destroy(image);
             yield return null;
+            CheckBankLighting(tier);
             if (tier==2) CheckShadowChanges();
         }
         Application.Quit(0);
+    }
+
+    void CheckBankLighting(int tier)
+    {
+        // Older comparison players have neither the contact mesh nor a bank probe.
+        if (!board.transform.Find("Contact shadows")) return;
+        var probe=board.GetComponentInChildren<ReflectionProbe>(true);
+        var fern=board.transform.Find("SceneDetail/Fern").GetComponent<Renderer>();
+        bool enabled=probe && probe.enabled;
+        if (enabled!=(tier>0) || (enabled && probe.resolution!=(tier==2 ? 256 : 128)) ||
+            (fern.shadowCastingMode==UnityEngine.Rendering.ShadowCastingMode.On)!=(tier==2))
+            throw new InvalidOperationException("Bank lighting does not match quality "+tier);
+        Debug.Log($"BANK tier={tier} reflections={(enabled ? probe.resolution : 0)} foliage={fern.shadowCastingMode}");
     }
 
     void CheckShadowChanges()
@@ -139,6 +153,7 @@ public sealed partial class GameBootstrap
             PresentationOptions.Apply();
             Relight(50);
             board.Refresh(0);
+            CheckBankLighting(tier);
             return Casters();
         }
         int oldTick=run.ticks, fine=Casters(), medium=Toggle(1), light=Toggle(0), restored=Toggle(2);

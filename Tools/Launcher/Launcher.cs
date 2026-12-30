@@ -185,13 +185,10 @@ sealed class Launcher : Form
         g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         var mint = Color.FromArgb(132,247,180);
-        using (var pen = new Pen(mint,1.6f))
-        {
-            g.DrawPolygon(pen, new[]{new Point(68,82),new Point(79,88),new Point(79,100),
-                                      new Point(68,106),new Point(57,100),new Point(57,88)});
-            g.DrawLines(pen, new[]{new Point(58,89),new Point(68,95),new Point(78,89)});
-            g.DrawLine(pen,68,95,68,105);
-        }
+        using(var veil=new LinearGradientBrush(new Point(0,0),new Point(430,0),
+            Color.FromArgb(220,4,19,25),Color.FromArgb(0,4,19,25)))
+            g.FillRectangle(veil,0,0,429,410);
+        g.DrawIcon(Icon,new Rectangle(54,79,31,31));
         Label(g,"基 因 齿 轮",16,92,83,mint,true);
         Label(g,"画面亮度   " + brightness + (saved ? "" : "  保存失败"),14,57,318,Color.White,false);
         Label(g,"草坪碎片",59,52,117,Color.FromArgb(242,252,247),true);
@@ -298,7 +295,9 @@ sealed class Launcher : Form
             }
             else if (Width == Height)
             {
-                using (var pen=new Pen(hover ? Color.White : Color.FromArgb(157,194,185),1.6f))
+                using (var disk=new SolidBrush(hover ? Color.FromArgb(233,23,52,55) : Color.FromArgb(162,4,24,31)))
+                    g.FillEllipse(disk,6,6,30,30);
+                using (var pen=new Pen(hover ? Color.White : Color.FromArgb(214,243,233),1.6f))
                 {
                     g.DrawLine(pen,15,15,27,27);g.DrawLine(pen,27,15,15,27);
                 }

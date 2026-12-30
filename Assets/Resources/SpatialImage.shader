@@ -27,6 +27,7 @@ Shader "GeneGear/SpatialImage"
                 float4 vertex : POSITION;
                 float3 normal : NORMAL;
                 half4 mask : COLOR;
+                half4 finish : TEXCOORD0;
             };
             struct Varyings
             {
@@ -43,7 +44,8 @@ Shader "GeneGear/SpatialImage"
                 o.clip = UnityObjectToClipPos(v.vertex);
                 o.world = mul(unity_ObjectToWorld,v.vertex).xyz;
                 o.normal = UnityObjectToWorldNormal(v.normal);
-                o.mask = v.mask;
+                half luma = dot(v.mask.rgb,half3(.213,.715,.072));
+                o.mask = v.finish.w > 1.5h ? half4(luma,1-luma,saturate(v.finish.z),.22*luma) : v.mask;
                 return o;
             }
             half4 frag(Varyings i) : SV_Target

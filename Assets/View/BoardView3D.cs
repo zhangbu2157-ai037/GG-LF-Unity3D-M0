@@ -24,6 +24,7 @@ namespace GeneGearView
         private int builtRows = -1, builtCols = -1; // 当前 tiles/装饰对应的棋盘尺寸
         private readonly Dictionary<ModelRig3D, TextMesh> labels = new Dictionary<ModelRig3D, TextMesh>();
         private HealthBars3D health;
+        private ContactShadows contacts;
         private static Mesh flagstone;
         private readonly SceneDetail3D landscape = new SceneDetail3D();
 
@@ -145,6 +146,7 @@ namespace GeneGearView
             effects = new BattleEffects3D(transform,sim,unitModels,enemyModels);
             if (sim.Lab != null || sim.Modern && sim.Slot(Workshop.Mirror)!=null) InitSpatialModels();
             health = new HealthBars3D(transform);
+            contacts = new ContactShadows(transform);
             RefreshTiles();
         }
 
@@ -160,11 +162,11 @@ namespace GeneGearView
             if (frameCamera) FrameCamera();
             cam.fieldOfView = 42f;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.05f, 0.08f, 0.07f); // 阴湿峡谷深色背景
+            cam.backgroundColor = new Color(.112f,.248f,.279f);
             // 阴湿峡谷氛围：雾 + 顶部透光
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = 0.028f;
+            RenderSettings.fogDensity = .019f;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
             RenderSettings.ambientIntensity = 1.0f;
 
@@ -172,9 +174,9 @@ namespace GeneGearView
             lightGo.transform.SetParent(transform); // 挂棋盘根，重开随 board 销毁，不累积方向光
             var light = lightGo.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.color = new Color(0.82f, 0.92f, 0.84f); // 峡谷顶部透下的冷绿光
+            light.color = new Color(1f, .925f, .785f); // 峡谷斜射日光，阴影保留天空与水面的冷色
             PresentationOptions.Illuminate(DisplayBrightness.Read(),light,null);
-            lightGo.transform.rotation = Quaternion.Euler(62f, -28f, 0f); // 近垂直入峡谷
+            lightGo.transform.rotation = Quaternion.Euler(48f, 36f, 0f);
             lightGo.transform.position = new Vector3(0f, 30f, 0f); // 方向光位置不影响光照，避免 Gizmo 图标落在棋盘上
 
             BuildSceneDetail();
@@ -220,6 +222,8 @@ namespace GeneGearView
             cam.transform.rotation = rot;
         }
 
+        public void RefreshQuality() => landscape.RefreshQuality();
+
         private void BuildSceneDetail()
         {
             sceneRoot = new GameObject("SceneDetail");
@@ -239,7 +243,7 @@ namespace GeneGearView
 
         private void BuildTiles()
         {
-            if (!flagstone) flagstone = MeshBuilder.Flagstone();
+            if (!flagstone) flagstone = BlenderLibrary.Prop("tablet") ?? MeshBuilder.Flagstone();
             var old = tiles;
             var previous = tileRenderers;
             int dr = (sim.Rows-builtRows)/2, dc = (sim.Cols-builtCols)/2;
@@ -287,34 +291,10 @@ namespace GeneGearView
         {
             cursor3d = new GameObject("Cursor3D");
             cursor3d.transform.SetParent(transform);
-            cursorMat = new Material(Shader.Find("Unlit/Color"));
-            cursorMat.color = new Color(0.37f, 0.82f, 0.48f); // 共生绿
-            float t = 0.07f, s = 0.52f;
-            var edges = new[]
-            {
-                new Vector3(0f, 0f, s), new Vector3(0f, 0f, -s),
-                new Vector3(s, 0f, 0f), new Vector3(-s, 0f, 0f)
-            };
-            for (int i = 0; i < 4; i++)
-            {
-                var bar = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                bar.transform.SetParent(cursor3d.transform);
-                bar.transform.localPosition = edges[i];
-                bar.transform.localScale = i < 2
-                    ? new Vector3(1.1f, 0.03f, t)
-                    : new Vector3(t, 0.03f, 1.1f);
-                Destroy(bar.GetComponent<Collider>());
-                bar.GetComponent<Renderer>().sharedMaterial = cursorMat;
-                NoShadow(bar);
-            }
-            // 中心小菱形标记
-            var dot = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            dot.transform.SetParent(cursor3d.transform);
-            dot.transform.localScale = new Vector3(0.14f, 0.03f, 0.14f);
-            dot.transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
-            Destroy(dot.GetComponent<Collider>());
-            dot.GetComponent<Renderer>().sharedMaterial = cursorMat;
-            NoShadow(dot);
+            cursorMat = new Material(Resources.Load<Shader>("UnitPalette"));
+            cursor3d.AddComponent<MeshFilter>().sharedMesh=BlenderLibrary.Prop("cursor");
+            cursor3d.AddComponent<MeshRenderer>().sharedMaterial=cursorMat;
+            NoShadow(cursor3d);
             cursor3d.SetActive(false);
         }
 
@@ -352,12 +332,14 @@ namespace GeneGearView
                 Destroy(rig.gameObject);
             }
             health.Begin(Camera.main);
+            contacts.Begin();
             if (sim.Lab != null && sim.Lab.FieldReady) effects.BeginMassLabels(Camera.main);
             SyncModels(view.Units, unitModels, false);
             shadowCells.Clear();
             effects.PlaceDetonations();
             SyncModels(view.Enemies, enemyModels, true);
             if (imageModels!=null) SyncSpatialModels();
+            contacts.Flush();
             health.Flush();
             RefreshTiles();
             RefreshCursor();
@@ -431,7 +413,8 @@ namespace GeneGearView
                 }
                 else if (model.Reduced!=low && (focus || switches-- > 0))
                     model.Detail(s.DefId,s.Variant,low);
-                if (isEnemy) model.CastShadow(EnemyShadow(s,low));
+                bool shadow=!isEnemy || EnemyShadow(s,low);
+                if (isEnemy) model.CastShadow(shadow);
                 model.transform.SetPositionAndRotation(s.SmoothPos, Quaternion.Euler(0f, s.FacingYaw, 0f));
                 if (s.HeadCount>0) model.SyncHeads(s);
                 // Preserve full-rate motion for selection, attacks, flinches and new arrivals.
@@ -440,6 +423,7 @@ namespace GeneGearView
                 if (!low || (s.Id+poseFrame)%stride==0 || pose.Spawn<1 || model.Current.Spawn<1 ||
                     pose.AttackAge<.25f || pose.HitAge<.16f || Mathf.Abs(pose.Stun-model.Current.Stun)>.01f)
                     model.Sample(pose);
+                if (shadow) contacts.Add(model,s.SmoothPos,s.Scale);
                 var head = s.SmoothPos + model.LabelOffset*s.Scale;
                 if (sim.Lab != null && sim.Lab.FieldReady)
                     head = effects.ReserveStatus(s.Id,isEnemy,head);
@@ -483,6 +467,7 @@ namespace GeneGearView
             if (imageFoe) Destroy(imageFoe);
             effects?.Dispose();
             health?.Dispose();
+            contacts?.Dispose();
             if (cursorMat != null) Destroy(cursorMat);
             foreach (var mat in tileMaterials) if (mat != null) Destroy(mat);
         }
@@ -492,7 +477,7 @@ namespace GeneGearView
         {
             if (tileMaterials[style] != null) return tileMaterials[style];
             var mat = SceneDetail3D.StoneMaterial();
-            mat.color = color * 1.18f;
+            mat.color = color * .97f;
             mat.SetColor("_EmissionColor", emission);
             tileMaterials[style] = mat;
             return mat;

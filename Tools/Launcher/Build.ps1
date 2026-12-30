@@ -2,6 +2,7 @@
 param(
     [string] $Unity,
     [switch] $LauncherOnly,
+    [switch] $PlayerOnly,
     [switch] $PassThru
 )
 $ErrorActionPreference = 'Stop'
@@ -9,7 +10,8 @@ $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $destination = Join-Path $project 'Builds/Windows'
 $stage = Join-Path $project ('Builds/LaunchBuild-' + [Guid]::NewGuid().ToString('N').Substring(0,8))
 $compiler = Join-Path $env:windir 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-if (!(Test-Path -LiteralPath $compiler)) { throw "Missing .NET Framework compiler: $compiler" }
+if ($LauncherOnly -and $PlayerOnly) { throw 'Choose either the launcher or the standalone player.' }
+if (!$PlayerOnly -and !(Test-Path -LiteralPath $compiler)) { throw "Missing .NET Framework compiler: $compiler" }
 if (!$Unity) {
     $version = ((Get-Content "$project/ProjectSettings/ProjectVersion.txt" -First 1) -split ' ')[1]
     $Unity = Join-Path $env:ProgramFiles "Unity/Hub/Editor/$version/Editor/Unity.exe"
@@ -22,10 +24,15 @@ if ($LauncherOnly -and !(Test-Path -LiteralPath "$destination/Game/LawnFragments
 if ((Get-Item -LiteralPath "$project/Builds").LinkType) { throw 'Unexpected linked Builds folder.' }
 Push-Location -LiteralPath $stage
 try {
-    foreach ($file in 'Launcher.cs','Art.cs') {
-        Copy-Item -LiteralPath "$PSScriptRoot/$file" -Destination $stage
+    if (!$PlayerOnly) {
+        foreach ($file in 'Launcher.cs','Art.cs') {
+            Copy-Item -LiteralPath "$PSScriptRoot/$file" -Destination $stage
+        }
+        foreach ($render in 'Cover.png','Leaf.png') {
+            Copy-Item -LiteralPath "$project/ArtSource/$render" -Destination $stage
+        }
+        Copy-Item -LiteralPath "$project/Assets/View/DisplayBrightness.cs" -Destination $stage
     }
-    Copy-Item -LiteralPath "$project/Assets/View/DisplayBrightness.cs" -Destination $stage
     if (!$LauncherOnly) {
         foreach ($dir in 'Assets','Packages','ProjectSettings') {
             Copy-Item -LiteralPath "$project/$dir" -Destination $stage -Recurse
@@ -41,6 +48,13 @@ try {
         if ($job.ExitCode -ne 0 -or !(Test-Path "$stage/Output/Game/LawnFragments.exe")) {
             throw "Build failed. See $stage/Build.log"
         }
+    }
+    if ($PlayerOnly) {
+        # Produce an independent Unity build without altering the existing Windows distribution.
+        $player="$stage/Output/Game/LawnFragments.exe"
+        if ($PassThru) { [pscustomobject]@{Stage=$stage; Player=$player} }
+        else { Write-Output $player }
+        return
     }
     & $compiler /nologo /target:exe /codepage:65001 /r:System.Drawing.dll Art.cs
     if ($LASTEXITCODE) { throw 'Art compilation failed.' }

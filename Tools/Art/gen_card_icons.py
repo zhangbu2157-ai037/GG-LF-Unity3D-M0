@@ -1,14 +1,14 @@
 # 卡牌占位 LOGO：借用旧工程图标 + 同风格程序化补齐（GG-LF 原版风格：近黑底 + 阵营色线条符文）
 # 共生圆 / 方舟方 / 观测三角 / 混沌三形编织；内芯按 CardDef.Glyph 变体。
 # 用法：在工程根目录运行 python3 Tools/Art/gen_card_icons.py [旧工程占位图标目录]
-# 输出 Assets/Resources/Art/Placeholder/<cardId>.png 与 cat_<category>.png（美术推翻时只换图/映射）
+# 仅供历史比对，输出至 Builds/LegacyArt。当前图集由 Tools/Art/Blender/Build.ps1 生成。
 from PIL import Image, ImageDraw
 import os, re, shutil, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OLD = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
     os.path.dirname(ROOT), 'gg-lf-unity-m0', 'Assets', 'Resources', 'Art', 'Placeholder')
-OUT = os.path.join(ROOT, 'Assets', 'Resources', 'Art', 'Placeholder')
+OUT = os.path.join(ROOT, 'Builds', 'LegacyArt')
 os.makedirs(OUT, exist_ok=True)
 
 # 旧工程图标 -> Canonical 卡牌 id（借用素材，改名拷贝）

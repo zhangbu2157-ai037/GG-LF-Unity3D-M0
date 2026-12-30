@@ -33,6 +33,7 @@ function readStage(arg,i) {
 }
 const stages=argv.slice(0,4).map(readStage);
 const [rail,space,front,crowd]=stages;
+const artwork={name:"Blender · ArtSource",dir:path.join(root,"ArtSource"),index:5};
 let launcher;
 if (argv[4]) {
     const dir=fs.realpathSync(argv[4]);
@@ -63,6 +64,10 @@ for (const token of ["FRONTIER remains transfer=1 salvage=1 warehouse=2","FRONTI
     "FRONTIER side gates ports=8 active=6 silent=2","FRONTIER ok=True mobs=16"])
     assert.ok(front.log.includes(token),token);
 assert.match(crowd.log,/SHADOW .*ok=True/);
+assert.match(rail.log,/PICKUPS visible=3 after=0/);
+assert.match(rail.log,/HEADS count=7 mask=127 seeds=[1-9]/);
+assert.deepEqual([...crowd.log.matchAll(/^BANK tier=(\d) reflections=(\d+) foliage=(\w+)/gm)].map(m=>m.slice(1).join(" ")),
+    ["1 128 Off","0 0 Off","2 256 On","1 128 Off","0 0 Off","2 256 On"]);
 for (let t=0;t<3;t++) {
     const data=read(path.join(crowd.dir,"Crowd"+t+".csv")).trim().split(/\r?\n/);
     const enemies=data.shift().split(",").indexOf("enemies");
@@ -73,7 +78,7 @@ for (let t=0;t<3;t++) {
 function asset(stage,filename) {
     const relative="media/"+stage.index+"-"+filename;
     if (files.has(relative)) return relative;
-    const folder=filename.endsWith(".mp4") || stage===crowd || stage===launcher ? stage.dir : path.join(stage.dir,"Output/Game");
+    const folder=filename.endsWith(".mp4") || stage===crowd || stage===launcher || stage===artwork ? stage.dir : path.join(stage.dir,"Output/Game");
     const file=path.join(folder,filename);
     assert.ok(fs.lstatSync(file).isFile(),filename);
     if (filename.endsWith(".mp4")) {
@@ -116,12 +121,16 @@ const film=(item,poster,title,note)=>'<figure>'+movie(rail,item,poster)+'<figcap
     '</strong>'+note+'</figcaption></figure>';
 const content=[
     section("0","从协议选择进入战场","每份档案的四个协议分别记录首局。先打六波，此后进入对应协议的无尽模式。",
-        (launcher ? '<div class="grid">'+image(launcher,"LauncherPreview","单击开始游戏或按 Enter。拖动滑杆可以调整亮度。")+
-            image(front,"Title","分别守住共生、方舟和观测首局的六波，解锁混沌协议。")+'</div>' : '')+
+        '<div class="grid">'+(launcher ?
+            image(launcher,"LauncherPreview","单击开始游戏或按 Enter。拖动滑杆可以调整亮度。") :
+            image(artwork,"Cover","Blender 封面原画。游戏本体直接进入协议界面。"))+
+            image(front,"Title","Unity 实机。分别守住共生、方舟和观测首局的六波，解锁混沌协议。")+'</div>'+
         '<div class="grid">'+film("Transition","Protocols","从选择到开战","以每秒 60 帧录制。暂停后可以拖动查看切换过程。")+
         image(rail,"Pause","按 Esc 暂停，选择继续、重开或返回主菜单。")+'</div>'),
     section("1","选中、移动和开火","悬停查看详情。左键优先部署，空手单击可固定详情。框选友方后，点目标格移动。",
-        group(rail,[["Marquee","拖动框选，只有可移动的友方会接收移动指令。"],["Squad","下达一次移动指令后检查编队位置。"]])+
+        group(rail,[["Shield","鼠标或手指划过金色晶体即可拾取。蓝色护盾条紧贴血条上方。"],
+            ["Pinned","查看固定的详情栏和单位在石板上的投影。"],
+            ["Marquee","拖动框选，只有可移动的友方会接收移动指令。"],["Squad","下达一次移动指令后检查编队位置。"]])+
         '<div class="grid">'+film("Heads","Heads185","七个头独立开火","观察各个头的静息、抬头与出弹，七个发射点均有记录。")+
         film("Field","Field60","双源电磁波","两组波先叠加再计算强度。观察相遇处的亮暗条纹。")+'</div>'),
     section("1-5","三波空间实验","从页面顶部的第 1、2、3 波按钮可直接跳转。实验记录与四个协议的首局进度分开保存。",
@@ -145,21 +154,25 @@ const content=[
             ["SealedHost","温室解除查封后，步兵仍被单独查封。"],
             ["DualShield","双锁多头射手的七个头、护盾和手性标识。"]])),
     section("4","门网、投影和敌人","空间态下，同一节点的四条边可单独编号和调度。检查出口方向、负载、通行冷却与实际命中。",
-        group(front,[["SideEditor","选择边线，给门分配独立编号。"],
+        group(front,[["GateSideInspector","在右栏调整独立边线门的位置和方向。"],
+            ["CurveInspector","调整曲率增幅器，查看能耗与可用门容量。"],
+            ["SideEditor","选择边线，给门分配独立编号。"],
             ["SideField","同一网络中既有活动门，也有静默门。"],
             ["GateBlastWarning","空间型高压核心在门边蓄压。出口的向下箭头标出预计爆区。"],
             ["GateBlastHit","爆炸时核对穿门后的实际落点。"],
             ["Tether","寄生腐藤与宿主保持连接时的牵引状态。"],
             ["Detached","拉离宿主后检查质量和连线。"]])),
-    section("5","亮度、材质和密集战场","前三幅图保持同一机位和模拟时刻，只改变亮度。后三幅来自千敌压力场景，三档画质各采集 600 帧。敌人耐久和移动已为压力测试调整。",
+    section("5","亮度、材质和密集战场","对照图中，前三幅保持同一机位和模拟时刻，只改变亮度。后三幅来自千敌压力场景，三档画质各采集 600 帧。敌人耐久和移动已为压力测试调整。",
         group(front,[["B0","亮度 0"],["B50","亮度 50"],["B100","亮度 100"]])+
-        group(crowd,[["Crowd0","流畅 · 1,000 个敌人"],["Crowd1","均衡 · 1,000 个敌人"],["Crowd2","精细 · 1,000 个敌人"]]))
+        group(crowd,[["Crowd0","流畅 · 1,000 个敌人"],["Crowd1","均衡 · 1,000 个敌人"],["Crowd2","精细 · 1,000 个敌人"]])+
+        '<div class="grid">'+image(artwork,"Portraits","Blender 肖像原图。43 张卡、4 个分类和副官共 48 格。")+
+        image(rail,"Heads215","Unity 实机。近看多头射手的枝干、果荚和飞行中的芽孢弹。")+'</div>')
 ].join("\n");
 const waveLabels=["门与通行","双面镜","质量与引力"];
 const jumps=waves.map(([,id,frame],i)=>'<button data-time="'+(Number(frame)/30)+'"><span>0'+id+'</span>'+waveLabels[i]+'</button>').join("");
 const html=read(path.join(here,"Review.html")).replaceAll("@VERSION@",version)
     .replace("@FEATURE@",movie(space,"Space","MirrorShot")).replace("@CHAPTERS@",jumps)
-    .replace("@SECTIONS@",()=>content).replace("@SOURCES@",stages.map(s=>s.name).join("　"));
+    .replace("@SECTIONS@",()=>content).replace("@SOURCES@",[...stages,artwork].map(s=>s.name).join("　"));
 assert.ok(!/@[A-Z]+@/.test(html));
 const folder=fs.mkdtempSync(path.join(builds,"Review-"));
 fs.mkdirSync(path.join(folder,"media"));

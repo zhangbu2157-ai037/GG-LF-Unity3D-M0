@@ -354,12 +354,20 @@ namespace GeneGearTests
                     var sample=rigs.Single(x=>x.name==template.name && x.GetComponent<SkinnedMeshRenderer>().bones.Any(j=>j.name=="Variant_Scale"));
                     var low=sample.GetComponent<SkinnedMeshRenderer>();
                     int reduced=low.sharedMesh.vertexCount;
+                    bool hasGraphics=SystemInfo.graphicsDeviceType!=UnityEngine.Rendering.GraphicsDeviceType.Null;
+                    if (hasGraphics)
+                    {
+                        Assert.AreEqual("GeneGear/CrowdSurface",low.sharedMaterial.shader.name);
+                        Assert.AreEqual(SkinQuality.Bone1,low.quality);
+                        Assert.AreEqual(reduced,low.sharedMesh.colors32.Length);
+                    }
                     Assert.AreEqual(template.PickBounds,sample.PickBounds);
                     Assert.AreEqual(template.LabelOffset,sample.LabelOffset);
                     board.SetSelection(first,true,true);
                     board.Refresh(.04f);
                     Assert.AreEqual(template.GetComponent<SkinnedMeshRenderer>().sharedMesh,low.sharedMesh);
                     Assert.Greater(low.sharedMesh.vertexCount,reduced);
+                    if (hasGraphics) Assert.AreEqual("GeneGear/UnitPalette",low.sharedMaterial.shader.name);
                 }
                 finally { Object.DestroyImmediate(template.gameObject); }
             }

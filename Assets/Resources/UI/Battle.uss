@@ -258,3 +258,26 @@ Button:active { border-color: #c4f6ea; }
 .compact .lab-key, .compact .lab-load { font-size: 14px; padding: 0 4px; }
 .compact .lab-guide, .compact .lab-stage, .compact .lab-results { font-size: 14px; }
 .compact .lab-stage { margin-right: 8px; }
+
+/* Cycles plates. The corners stay fixed at every UI scale. State colours remain
+   on the element below the translucent inlay, including the selected card. */
+.deck-header, .readouts, .deployment, .order-tool, .deck-tab, .pause-key,
+.selection-hint, .lab-key {
+    background-image: url("../Art/Keycap.png");
+    -unity-slice-left: 16;
+    -unity-slice-right: 16;
+    -unity-slice-top: 10;
+    -unity-slice-bottom: 10;
+    -unity-background-image-tint-color: rgba(255,255,255,.38);
+}
+.deployment:hover, .deployment.is-current, .deck-tab.is-current, .lab-start {
+    -unity-background-image-tint-color: rgba(255,255,255,.14);
+}
+#EntityInspector, .pause-panel, .result-panel, #CurvatureControl, #InspectorFacing {
+    background-image: url("../Art/Console.png");
+    -unity-slice-left: 25;
+    -unity-slice-right: 25;
+    -unity-slice-top: 25;
+    -unity-slice-bottom: 25;
+    -unity-background-image-tint-color: rgba(255,255,255,.55);
+}

@@ -13,7 +13,7 @@ function Invoke-GameValidation([string]$Module,[string[]]$Values=@()) {
 # Each headless suite compiles its own copy. Never combine results from different
 # source revisions into one full pass if the project is being edited concurrently.
 function Get-ValidationInputs {
-    $inputs=@('Assets','Packages','ProjectSettings','Tools/Art','Tools/Checkpoint','Tools/Data',
+    $inputs=@('Assets','ArtSource','Packages','ProjectSettings','Tools/Art','Tools/Checkpoint','Tools/Data',
         'Tools/Frontier','Tools/Headless','Tools/Parity','Tools/Space')
     Get-ChildItem -LiteralPath $inputs -Recurse -File | Get-FileHash -Algorithm SHA256
 }

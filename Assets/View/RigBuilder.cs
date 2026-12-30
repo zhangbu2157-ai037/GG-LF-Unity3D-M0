@@ -43,9 +43,13 @@ namespace GeneGearView
         public readonly Mesh Mesh;
         public readonly Joint[] Joints;
         public readonly int Triangles;
-        public RigDefinition(Mesh mesh, Joint[] joints, int triangles)
+        public readonly bool Authored;
+        public readonly SkinQuality Skinning;
+        public RigDefinition(Mesh mesh, Joint[] joints, int triangles, bool authored=false, bool rigid=false)
         {
             Mesh = mesh; Joints = joints; Triangles = triangles;
+            Authored=authored;
+            Skinning=rigid ? SkinQuality.Bone1 : SkinQuality.Bone2;
             for (int i=0; i<joints.Length; i++)
                 if (joints[i].Motion == JointMotion.UpperLeg)
                     joints[i].Leg = new LegGeometry(joints[i+1].Pivot-joints[i].Pivot,

@@ -12,7 +12,77 @@ namespace GeneGearView
         readonly Dictionary<int, ModelRig3D> units, enemies;
         readonly Mesh mesh;
         readonly Material material;
+        readonly FlightModels flight;
+
+        // Reuse a renderer per visible object, and one material for all four mesh types.
+        // Children carry neither colliders nor simulation state. A paused view reuses
+        // its exact clock, projectile distances and pickup positions.
+        sealed class FlightModels
+        {
+            readonly List<MeshFilter> pool = new List<MeshFilter>();
+            readonly Transform parent;
+            readonly Material finish;
+            int previous, count;
+            Mesh cell, seed, round, blight;
+
+            public FlightModels(Transform root)
+            {
+                parent=root;
+                var shader=Resources.Load<Shader>("UnitPalette");
+                if (shader && shader.isSupported) finish=new Material(shader) { enableInstancing=true };
+            }
+
+            public void Dispose()
+            {
+                if (finish) Object.Destroy(finish);
+            }
+
+            public void Cell(Vector3 position,float phase)
+            {
+                Show(Load(ref cell,"mote"),position,Quaternion.Euler(16,phase,8));
+            }
+
+            public void Shot(Vector3 position,Vector3 direction,float travel,bool organic,bool corrupted)
+            {
+                var mesh=corrupted ? Load(ref blight,"blight") :
+                    organic ? Load(ref seed,"seed") : Load(ref round,"round");
+                var aim=direction.sqrMagnitude>.00001f ? Quaternion.LookRotation(direction) : Quaternion.identity;
+                Show(mesh,position,aim*Quaternion.AngleAxis(travel*186,Vector3.forward));
+            }
+
+            static Mesh Load(ref Mesh mesh,string name)
+            {
+                if (!mesh) mesh=BlenderLibrary.Prop(name);
+                return mesh;
+            }
+
+            void Show(Mesh mesh,Vector3 position,Quaternion rotation)
+            {
+                if (!mesh || !finish) return;
+                if (count==pool.Count)
+                {
+                    var go=new GameObject("In flight");
+                    go.transform.SetParent(parent,false);
+                    pool.Add(go.AddComponent<MeshFilter>());
+                    var renderer=go.AddComponent<MeshRenderer>();
+                    renderer.sharedMaterial=finish;
+                    renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+                var f=pool[count++];
+                if (f.sharedMesh!=mesh) f.sharedMesh=mesh;
+                f.transform.SetPositionAndRotation(position,rotation);
+                if (count>previous) f.gameObject.SetActive(true);
+            }
+
+            public void EndFrame()
+            {
+                for (int i=count;i<previous;i++) pool[i].gameObject.SetActive(false);
+                previous=count;
+                count=0;
+            }
+        }
         readonly List<Vector3> vertices = new List<Vector3>();
+        readonly List<Vector3> accents = new List<Vector3>();
         readonly List<Color32> colors = new List<Color32>();
         readonly List<int> indices = new List<int>();
         readonly List<BattleCue> pending = new List<BattleCue>();
@@ -81,10 +151,12 @@ namespace GeneGearView
             radiation = new RadiationField2D(parent);
             var obj = new GameObject("Battle effects");
             obj.transform.SetParent(parent, false);
+            flight = new FlightModels(obj.transform);
             mesh = new Mesh { name = "Battle effects", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
             mesh.MarkDynamic();
             obj.AddComponent<MeshFilter>().sharedMesh = mesh;
-            material = new Material(Shader.Find("Sprites/Default"));
+            material = new Material(Resources.Load<Shader>("FieldInk"));
+            material.mainTexture = Resources.Load<Texture2D>("Art/FlareMasks");
             var renderer = obj.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -117,6 +189,7 @@ namespace GeneGearView
             sim.Presented -= Queue;
             if (sim.Lab!=null || sim.Modern) DisposeSpatialEffects();
             radiation.Dispose();
+            flight.Dispose();
             Object.Destroy(mesh);
             Object.Destroy(material);
         }
@@ -144,10 +217,13 @@ namespace GeneGearView
             return id;
         }
 
-        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color)
+        // xy sample the Blender masks, z selects the stroke without changing materials.
+        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color, int shape=0)
         {
             int n = vertices.Count;
             vertices.Add(a); vertices.Add(b); vertices.Add(c); vertices.Add(d);
+            accents.Add(new Vector3(0,0,shape)); accents.Add(new Vector3(1,0,shape));
+            accents.Add(new Vector3(1,1,shape)); accents.Add(new Vector3(0,1,shape));
             Color32 tint = color;
             for (int k = 0; k < 4; k++) colors.Add(tint);
             indices.Add(n); indices.Add(n+1); indices.Add(n+2);
@@ -157,14 +233,14 @@ namespace GeneGearView
         void Line(Vector3 a, Vector3 b, float width, Color c)
         {
             var side = Vector3.Cross(b-a, forward).normalized * (width * .5f);
-            Quad(a-side,a+side,b+side,b-side,c);
+            Quad(a-side,a+side,b+side,b-side,c,1);
         }
 
         void Star(Vector3 p, float r, Color c)
         {
-            Vector3 x = right*r, y = up*r;
-            Quad(p-x,p+y,p+x,p-y,c);
-            Quad(p-x*.32f,p+y*.66f,p+x*.32f,p-y*.66f,Color.white);
+            Vector3 x = right*(r*1.52f), y = up*(r*1.52f);
+            Quad(p-x,p+y,p+x,p-y,c,2);
+            Quad(p-x*.45f,p+y*.74f,p+x*.45f,p-y*.74f,Color.white,3);
         }
 
         void Ring(Vector3 p, float radius, float width, Color c, bool upright, float noise = 0)
@@ -338,7 +414,7 @@ namespace GeneGearView
             if (!cam) return;
             clock += dt;
             right = cam.transform.right; up = cam.transform.up; forward = cam.transform.forward;
-            vertices.Clear(); colors.Clear(); indices.Clear();
+            vertices.Clear(); colors.Clear(); indices.Clear(); accents.Clear();
             int tier = PresentationOptions.Tier;
             int freeSparks = !PresentationOptions.Sparks ? 0 : tier == 0 ? 42 : tier == 1 ? 126 : 252;
             compactRings = tier == 0 || enemies.Count >= (tier == 1 ? 180 : 360) ||
@@ -431,6 +507,7 @@ namespace GeneGearView
                     point = Vector3.MoveTowards(last,point,dt*6f);
                 positions[p.Id] = point;
                 bool plant = GameData.Card(p.SourceCard)?.Faction == "plant";
+                flight.Shot(point,dir,travel,plant,p.Rogue!=null);
                 Line(point-dir*Mathf.Min(travel,plant ? .24f : .42f),point,plant ? .06f : .036f,p.Rogue!=null ? RustBeam : plant ? Lime : Gold);
                 if (plant)
                 {
@@ -458,14 +535,19 @@ namespace GeneGearView
             foreach (var m in sim.Motes)
             {
                 var pos = Mote(m);
-                Star(pos,.15f,Gold);
+                flight.Cell(pos,(float)m.Phase*Mathf.Rad2Deg+clock*46);
+                var x=right*.207f;
+                var y=up*.218f;
+                Quad(pos-x-y,pos+x-y,pos+x+y,pos-x+y,Gold,4);
+                Star(pos,.149f,Gold);
                 Ring(pos,.19f,.027f,m.Life < 2 ? new Color(1,.35f,.15f) : new Color(1,.89f,.33f),true);
                 Line(pos-up*.24f,pos-up*.33f,.027f,Gold);
             }
+            flight.EndFrame();
             if (vertices.Count == 0 && mesh.vertexCount == 0) return;
             mesh.Clear();
             if (vertices.Count == 0) return;
-            mesh.SetVertices(vertices); mesh.SetColors(colors); mesh.SetTriangles(indices,0);
+            mesh.SetVertices(vertices); mesh.SetColors(colors); mesh.SetUVs(0,accents); mesh.SetTriangles(indices,0);
         }
     }
 }

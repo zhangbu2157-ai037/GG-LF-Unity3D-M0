@@ -1,10 +1,8 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// 单位模型工厂：每单位独一无二剪影，程序化曲面网格（车削/管线/挤出/噪声团），
-// 非简单几何体拼搭。材质语言：共生=有机哑光+发光孢点，方舟=金属装甲+发光条，
-// 观测=深色棱面+悬浮环+高亮核心，敌人=锈红有机+暗部。网格/材质全局缓存共享。
-// 主体与变体均按 defId 和动作配方生成（见 docs/MODELING-PIPELINE.md）。
+// 默认读取 Blender 模型库。旧配方提供骨架导出参考和缺少资源时的兼容路径。
+// 共享网格和材质，每个实例仍有独立动画骨骼（见 docs/MODELING-PIPELINE.md）。
 namespace GeneGearView
 {
 #if UNITY_6000_7_OR_NEWER
@@ -17,6 +15,13 @@ namespace GeneGearView
         private static readonly Dictionary<string, Material[]> matCache = new Dictionary<string, Material[]>();
         public static int LastTriCount;
         private static Shader palette;
+        private static Material crowdFinish;
+        internal static Material CrowdFinish(Material fallback)
+        {
+            if (crowdFinish) return crowdFinish;
+            var shader=Resources.Load<Shader>("CrowdSurface");
+            return crowdFinish=shader && shader.isSupported ? new Material(shader) : fallback;
+        }
         private static bool paletteChecked;
 
         public static Color FactionColor(string faction)
@@ -85,6 +90,7 @@ namespace GeneGearView
             rigCache.Clear();
             matCache.Clear();
             paletteChecked = false;
+            crowdFinish = null;
             palette = null;
         }
 
@@ -127,6 +133,8 @@ namespace GeneGearView
             if (!palette) key+="_pbr";
             if (!rigCache.TryGetValue(key, out var definition) || definition.Mesh == null)
             {
+                if (palette && BlenderLibrary.TryRig(id,heads,dualLock,variant,reduced,out definition))
+                    return rigCache[key] = definition;
                 var builder = CreateBuilder(id);
                 builder.Mesh.Reduced=reduced;
                 if (!FrontierModel(id,builder)) Recipe(id, builder, heads, dualLock);

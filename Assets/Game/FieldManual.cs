@@ -21,6 +21,7 @@ public sealed partial class GameBootstrap
     {
         PresentationOptions.Illuminate(brightness,board.GetComponentInChildren<Light>(true),
             factionWall.GetComponentInChildren<Light>(true));
+        board.RefreshQuality();
     }
     void SaveOptions()
     {

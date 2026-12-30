@@ -5,7 +5,7 @@ using GeneGearView;
 
 // 阵营选择石墙（界面 X）：峡谷左侧一面石墙，1 行 4 列刻四种协议 LOGO。
 // 与战斗场景 Y 同处一个场景，仅相机视角不同；墙体独立于棋盘根，
-// 不随棋盘扩张/重开销毁。LOGO 程序化刻痕纹理（共生圆/方舟方/观测三角/混沌组合），
+// 不随棋盘扩张/重开销毁。LOGO 使用 Blender 立体金属徽章（共生圆/方舟方/观测三角/混沌组合），
 // 珐琅徽章随鼠标靠近逐渐变亮，未解锁时保持灰色。
 public sealed class FactionWall3D : MonoBehaviour
 {
@@ -62,6 +62,7 @@ public sealed class FactionWall3D : MonoBehaviour
         {
             if (logo.FactionId != "chaos" || logo.Unlocked == unlocked) continue;
             logo.Unlocked = unlocked;
+            logo.Mat.SetFloat("_Unlocked",unlocked ? 1f : 0f);
             logo.NameText.text = GameData.Faction("chaos").Name + (unlocked ? "" : "\n未解锁");
         }
     }
@@ -71,17 +72,17 @@ public sealed class FactionWall3D : MonoBehaviour
         // 石墙主体：岩纹石板 + 深色内嵌面 + 上下横梁
         var rock = SceneDetail3D.StoneMaterial(true);
         rock.mainTextureScale = new Vector2(3f,1.5f);
-        rock.color = new Color(0.85f, 0.90f, 0.85f);
+        rock.color = new Color(.418f,.548f,.518f);
         rock.SetFloat("_Glossiness", 0.35f);
         Slab("FactionWall", new Vector3(WallX, 1.95f, 0f),
              new Vector3(0.6f, 5.4f, 11.4f), rock);
         var inset = SceneDetail3D.StoneMaterial(true);
         inset.mainTextureScale = new Vector2(4f,1.25f);
-        inset.color = new Color(.68f,.78f,.8f);
+        inset.color = new Color(.28f,.393f,.44f);
         inset.SetFloat("_Glossiness", .23f);
         Slab("FactionWallInset", new Vector3(FaceX - 0.03f, LogoY, 0f),
              new Vector3(0.06f, 3.1f, 10.2f), inset);
-        var bronze = new Material(Shader.Find("Standard"));
+        var bronze = SceneDetail3D.StoneMaterial(true);
         bronze.mainTexture = SceneDetail3D.RockTexture();
         bronze.mainTextureScale = new Vector2(6,1);
         bronze.color = new Color(1.9f,1.4f,.8f);
@@ -102,10 +103,22 @@ public sealed class FactionWall3D : MonoBehaviour
         spot.intensity = 2.55f * (.70f + DisplayBrightness.Read() * .006f);
         spot.range = 18f;
         spot.spotAngle = 62f;
-        spot.shadows = LightShadows.None;
+        spot.shadows = PresentationOptions.Tier==0 ? LightShadows.None : LightShadows.Soft;
+        spot.shadowStrength=.72f;
+        spot.shadowNormalBias=.18f;
+        spot.shadowBias=.014f;
         Slab("FactionWallBase", new Vector3(WallX + 0.15f, -0.85f, 0f),
              new Vector3(1.1f, 0.6f, 11.9f), rock);
 
+        for (int i=0;i<=FactionOrder.Length;i++)
+        {
+            float z = (i-FactionOrder.Length*.5f)*LogoSpacing;
+            Relief("arch",new Vector3(FaceX+.062f,LogoY,z),new Vector3(.64f,1,.62f));
+            if (i==2) continue;
+            float len = i%2==0 ? 1.746f : .991f;
+            Relief("vine",new Vector3(FaceX+.144f,4.67f,z-.181f),new Vector3(1.41f,len,1));
+            Relief("trail",new Vector3(FaceX+.144f,4.67f-len,z-.181f),Vector3.one);
+        }
         for (int i = 0; i < FactionOrder.Length; i++)
         {
             string id = FactionOrder[i];
@@ -119,20 +132,12 @@ public sealed class FactionWall3D : MonoBehaviour
 
             var mat = new Material(Resources.Load<Shader>("Insignia"));
             mat.SetFloat("_Patina",i*1.62f);
-            mat.mainTexture = GlyphTexture(def != null ? def.Symbol : id);
+            mat.SetTexture("_MetalMap",SceneDetail3D.RockTexture());
+            mat.SetFloat("_Unlocked",unlocked ? 1f : 0f);
             mat.color = GrayColor;
-            mat.renderQueue = 3200;
-            var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            quad.name = "FactionLogo_" + id;
-            quad.transform.SetParent(transform);
-            quad.transform.position = center;
-            quad.transform.rotation = Quaternion.Euler(0f, -90f, 0f); // 正面朝 +X，与名称同向
-            quad.transform.localScale = new Vector3(LogoSize, LogoSize, 1f);
-            Destroy(quad.GetComponent<Collider>());
-            var r = quad.GetComponent<Renderer>();
-            r.sharedMaterial = mat;
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            r.receiveShadows = false;
+            var medal = Relief("crest_"+id,center,new Vector3(LogoSize,LogoSize,1f));
+            medal.name = "FactionLogo_" + id;
+            medal.GetComponent<Renderer>().sharedMaterial=mat;
 
             var nameGo = new GameObject("FactionName_" + id);
             nameGo.transform.SetParent(transform);
@@ -155,7 +160,7 @@ public sealed class FactionWall3D : MonoBehaviour
                 Unlocked = unlocked,
                 Center = center,
                 Mat = mat,
-                Glyph = quad.transform,
+                Glyph = medal,
                 NameText = tm,
                 FactionColor = ParseHex(def != null ? def.Color : "#FFFFFF"),
                 Glow = 0f,
@@ -163,15 +168,26 @@ public sealed class FactionWall3D : MonoBehaviour
         }
     }
 
+    private Transform Relief(string id,Vector3 pos,Vector3 scale)
+    {
+        var obj=new GameObject(id);
+        obj.transform.SetParent(transform,false);
+        obj.transform.SetPositionAndRotation(pos,Quaternion.Euler(0,-90,0));
+        obj.transform.localScale=scale;
+        obj.AddComponent<MeshFilter>().sharedMesh=BlenderLibrary.Prop(id);
+        obj.AddComponent<MeshRenderer>().sharedMaterial=SceneDetail3D.Garden();
+        return obj.transform;
+    }
+
     private void Slab(string name, Vector3 pos, Vector3 scale, Material mat)
     {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        go.name = name;
+        var go = new GameObject(name);
+        mat.SetFloat("_Bank",2);
         go.transform.SetParent(transform);
         go.transform.position = pos;
         go.transform.localScale = scale;
-        Destroy(go.GetComponent<Collider>()); // 不干扰战场射线拾取
-        var r = go.GetComponent<Renderer>();
+        go.AddComponent<MeshFilter>().sharedMesh=BlenderLibrary.Prop("masonry");
+        var r = go.AddComponent<MeshRenderer>();
         r.sharedMaterial = mat;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         r.receiveShadows = true;
@@ -206,7 +222,7 @@ public sealed class FactionWall3D : MonoBehaviour
             }
             logo.Glow = Mathf.MoveTowards(logo.Glow, target, dt * 2.2f);
             float glow = logo.Unlocked ? logo.Glow : 0f;
-            var rest = logo.Unlocked ? Color.Lerp(GrayColor,logo.FactionColor,.52f) : GrayColor;
+            var rest = logo.Unlocked ? Color.Lerp(Color.white,logo.FactionColor,.72f) : new Color(.61f,.66f,.69f);
             logo.Mat.color = Color.Lerp(rest,logo.FactionColor,glow);
             logo.Mat.SetFloat("_Focus",glow);
             logo.NameText.color = Color.Lerp(rest,Color.white,glow);
@@ -274,86 +290,5 @@ public sealed class FactionWall3D : MonoBehaviour
         int g = System.Convert.ToInt32(hex.Substring(3, 2), 16);
         int b = System.Convert.ToInt32(hex.Substring(5, 2), 16);
         return new Color(r / 255f, g / 255f, b / 255f);
-    }
-
-    // ---------- 程序化刻痕纹理：线段距离场 ----------
-    private struct Seg { public Vector2 A, B; public Seg(Vector2 a, Vector2 b) { A = a; B = b; } }
-
-    private static void AddRing(List<Seg> segs, Vector2 c, float radius, int n)
-    {
-        for (int i = 0; i < n; i++)
-        {
-            float a0 = i * Mathf.PI * 2f / n, a1 = (i + 1) * Mathf.PI * 2f / n;
-            segs.Add(new Seg(c + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * radius,
-                             c + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * radius));
-        }
-    }
-
-    private static void AddPoly(List<Seg> segs, Vector2 c, float radius, int sides, float rotDeg)
-    {
-        for (int i = 0; i < sides; i++)
-        {
-            float a0 = (rotDeg + i * 360f / sides) * Mathf.Deg2Rad;
-            float a1 = (rotDeg + (i + 1) * 360f / sides) * Mathf.Deg2Rad;
-            segs.Add(new Seg(c + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * radius,
-                             c + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * radius));
-        }
-    }
-
-    private static Texture2D GlyphTexture(string symbol)
-    {
-        var segs = new List<Seg>();
-        var o = Vector2.zero;
-        switch (symbol)
-        {
-            case "circle": // 共生：圆环 + 内环 + 中心点
-                AddRing(segs, o, 0.74f, 48);
-                AddRing(segs, o, 0.34f, 32);
-                AddRing(segs, o, 0.07f, 12);
-                break;
-            case "square": // 方舟：外方 + 内方（45° 菱形）
-                AddPoly(segs, o, 0.78f, 4, 45f);
-                AddPoly(segs, o, 0.42f, 4, 0f);
-                AddRing(segs, o, 0.07f, 12);
-                break;
-            case "triangle": // 观测：三角 + 内倒三角 + 中心点
-                AddPoly(segs, o, 0.82f, 3, 90f);
-                AddPoly(segs, o, 0.40f, 3, -90f);
-                AddRing(segs, o, 0.07f, 12);
-                break;
-            default: // 混沌：圆/方/三角三形交叠
-                AddRing(segs, new Vector2(-0.22f, 0.20f), 0.46f, 36);
-                AddPoly(segs, new Vector2(0.26f, 0.18f), 0.50f, 4, 45f);
-                AddPoly(segs, new Vector2(0f, -0.30f), 0.52f, 3, 90f);
-                break;
-        }
-        // Lock state is indicated by desaturation and the caption below the emblem.
-
-        int n = 256;
-        var tex = new Texture2D(n, n, TextureFormat.RGBA32, true, true);
-        var px = new Color[n * n];
-        var grains = new System.Random(781);
-        for (int y = 0; y < n; y++)
-            for (int x = 0; x < n; x++)
-            {
-                var p = new Vector2(x / (float)(n - 1) * 2f - 1f,
-                                    y / (float)(n - 1) * 2f - 1f);
-                float d = float.MaxValue;
-                foreach (var s in segs)
-                {
-                    Vector2 ab = s.B - s.A;
-                    float t = Mathf.Clamp01(Vector2.Dot(p - s.A, ab) / Mathf.Max(ab.sqrMagnitude, 1e-6f));
-                    float dd = (p - s.A - ab*t).sqrMagnitude;
-                    if (dd < d) d = dd;
-                }
-                // Distance in red, fine scratches and a brushed grain in green/blue.
-                float brushed = Mathf.PerlinNoise(x*.043f,y*.71f);
-                px[y * n + x] = new Color(Mathf.Clamp01(Mathf.Sqrt(d)*5f),
-                    (float)grains.NextDouble(),brushed,1);
-            }
-        tex.SetPixels(px);
-        tex.Apply(true,true);
-        tex.wrapMode = TextureWrapMode.Clamp;
-        return tex;
     }
 }

@@ -7,6 +7,7 @@ namespace GeneGearView
     internal sealed class HealthBars3D
     {
         readonly List<Vector3> points = new List<Vector3>();
+        readonly List<Vector3> bands = new List<Vector3>();
         readonly List<Color32> colors = new List<Color32>();
         readonly List<int> indices = new List<int>();
         readonly Mesh mesh;
@@ -28,7 +29,7 @@ namespace GeneGearView
             go.transform.SetParent(root,false);
             mesh = new Mesh { name = "Health bars", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
             mesh.MarkDynamic();
-            material = new Material(Shader.Find("Sprites/Default")) { renderQueue = 3002 };
+            material = new Material(Resources.Load<Shader>("FieldInk")) { renderQueue = 3002 };
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = go.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
@@ -40,6 +41,7 @@ namespace GeneGearView
         {
             points.Clear();
             colors.Clear();
+            bands.Clear();
             Rotation = camera ? camera.transform.rotation : Quaternion.identity;
             right = Rotation * Vector3.right;
             cameraUp = Rotation * Vector3.up;
@@ -123,6 +125,8 @@ namespace GeneGearView
         {
             int i = points.Count;
             points.Add(a); points.Add(b); points.Add(c); points.Add(d);
+            bands.Add(new Vector3(0,0,5)); bands.Add(new Vector3(0,1,5));
+            bands.Add(new Vector3(1,1,5)); bands.Add(new Vector3(1,0,5));
             for (int n=0; n<4; n++) colors.Add(color);
             if (indices.Count < points.Count/4*6)
             {
@@ -138,6 +142,7 @@ namespace GeneGearView
             if (points.Count == 0) return;
             mesh.SetVertices(points);
             mesh.SetColors(colors);
+            mesh.SetUVs(0,bands);
             mesh.SetTriangles(indices,0,points.Count/4*6,0);
         }
 

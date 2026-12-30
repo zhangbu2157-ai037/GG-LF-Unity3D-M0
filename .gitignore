@@ -9,6 +9,10 @@
 MemoryCaptures/
 Recordings/
 
+# Blender 自动备份和本地 Python 缓存
+ArtSource/*.blend[0-9]*
+Tools/Art/Blender/__pycache__/
+
 # IDE / OS
 .vs/
 .idea/

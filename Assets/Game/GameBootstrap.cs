@@ -122,8 +122,8 @@ public sealed partial class GameBootstrap : MonoBehaviour
         BeginTransition(pos, rot);
         if (status != null) status.text = OnExpedition ? sim.Plan.Site.Name+"  ·  "+sim.Plan.Site.Objective : spatialLab ? (resume ? "已继续实验    " : loadNotice) + LabInstruction() : resume
             ? "继续【" + GameData.Faction(faction).Name + "】对局"
-            : loadNotice + (Application.isMobilePlatform ? "点按部署，划过金色光球收集能量孢" :
-                "悬停查看详情，左键部署，拖框后点地移动，划过光球收集能量孢");
+            : loadNotice + (Application.isMobilePlatform ? "点按部署，划过金色晶体收集能量孢" :
+                "悬停查看详情，左键部署，拖框后点地移动，划过晶体收集能量孢");
     }
 
     // Y -> X：返回阵营选择，相机缓动对准左侧石墙，A 区 UI 渐变隐藏（对局暂停）
